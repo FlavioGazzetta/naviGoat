@@ -6,6 +6,8 @@ rtabmap:
     cloud_output_voxelized: false
     Optimizer/Strategy: '1'
     Optimizer/GravitySigma: '0.3'
+    RGBD/LinearUpdate: '0'
+    RGBD/AngularUpdate: '0'
 
     # Occupancy grid. Heights are relative to base_link; the lidar sits 0.5 m above it and only sees upwards.
     # Set explicitly so values saved in an old database (e.g. MaxObstacleHeight 0.5) can't override them.
