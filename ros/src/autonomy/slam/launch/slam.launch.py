@@ -27,8 +27,9 @@ def launch_rtabmap(context):
 
     if use_rgbd:
         runtime_parameters['qos_image'] = 2
+        runtime_parameters['Grid/Sensor'] = '2' if subscribe_scan_cloud else '1'
         if not subscribe_scan_cloud:
-            runtime_parameters.update({'Grid/Sensor': '1', 'Reg/Strategy': '0'})
+            runtime_parameters['Reg/Strategy'] = '0'
 
     parameters = [os.path.join(slam_dir, 'config', 'rtabmap.yaml'), LaunchConfiguration('config_file'), runtime_parameters]
 
