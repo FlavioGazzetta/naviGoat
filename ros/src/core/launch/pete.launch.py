@@ -20,13 +20,19 @@ def generate_launch_description():
     people = lambda *command: ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', *command], cwd=people_dir, output='screen',
                                              condition=IfCondition(PythonExpression(['('] + is_true('people') + [' or '] + is_true('follow') + [') and '] + is_true('tracker'))))
     # Person following (autonomy/person_following): locks onto the nearest tracked person when the middleman says
-    # "follow" and works out a spot one metre short of them. As a preview it only publishes that spot
-    # (/person_following/goal_preview) and treats the camera as the robot, so it needs no map and cannot move anything.
-    # follow_drive:=true sends the spots to Nav2 instead, which needs SLAM, Nav2 and the base running.
+    # "follow" and works out a spot one metre short of them, relative to the camera. It runs as a preview, which only
+    # publishes that spot (/person_following/goal_preview), needs no map and cannot move anything.
+    # follow_drive:=true also starts follow_to_navigation.py, which hands each spot to navigation (/navigation/goto_point),
+    # the way object detection hands it an object's position. Navigation puts it on the map and drives there, so it needs
+    # SLAM, Nav2 and the base running. (The follow node's own Nav2 mode is not used: it refuses the robot's camera, which
+    # is mounted 4.9 degrees from level, over its 2.9 degree limit.)
     follow_script = os.path.join(src, 'autonomy', 'person_following', 'ros_nav2_follow.py')
-    following = lambda drive, *options: ExecuteProcess(
-        cmd=['python3', '-B', '-u', follow_script, '--input-timeout', arg('follow_input_timeout'), *options], output='screen',
-        condition=IfCondition(PythonExpression(is_true('follow') + [' and '] + (is_true('follow_drive') if drive else ['not ('] + is_true('follow_drive') + [')']))))
+    following = ExecuteProcess(
+        cmd=['python3', '-B', '-u', follow_script, '--input-timeout', arg('follow_input_timeout'),
+             '--global-frame', 'camera_link', '--base-frame', 'camera_link'], output='screen', condition=IfCondition(arg('follow')))
+    follow_drive = ExecuteProcess(
+        cmd=['python3', '-u', os.path.join(src, 'core', 'follow_to_navigation.py')], output='screen',
+        condition=IfCondition(PythonExpression(is_true('follow') + [' and '] + is_true('follow_drive'))))
 
     # The GPS layer (autonomy/gps, "GPS take me to ..."): its own launch file, guide.launch.py, run from the built
     # workspace. It needs the image built with GPS=true and, once, in /workspace:
@@ -67,7 +73,7 @@ def generate_launch_description():
         DeclareLaunchArgument('people_port', default_value='8766'),  # the dashboard's; 8765 is Whisper's
         DeclareLaunchArgument('people_max_age', default_value='1.0'),  # seconds to retain an unobserved track; following uses 2.0
         DeclareLaunchArgument('follow', default_value=arg('people')),  # person following starts with the tracker; follow:=false leaves it out
-        DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the goals to Nav2 (the robot moves)
+        DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the spots to navigation (the robot moves)
         DeclareLaunchArgument('gps', default_value='false'),  # true also starts the GPS layer ("GPS take me to ...")
         DeclareLaunchArgument('gps_sim', default_value='false'),  # true: with its simulated robot, GPS and Nav2 (needs guide_sim built)
         # How old (seconds since the camera took the picture) a tracking result may be before following gives up. The
@@ -89,7 +95,7 @@ def generate_launch_description():
         people('femto_track_people.py', '--yolo-url', arg('yolo_url'), '--imgsz', '320', '--conf', '0.40',
                '--max-age', PythonExpression(["'2.0' if "] + is_true('follow') + [" else '", arg('people_max_age'), "'"]), '--no-plot'),
         people('social_tracking_dashboard.py', '--host', '0.0.0.0', '--port', arg('people_port')),
-        following(False, '--global-frame', 'camera_link', '--base-frame', 'camera_link'),
-        following(True, '--execute-nav2'),
+        following,
+        follow_drive,
         gps,
     ])

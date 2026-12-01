@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -20,6 +21,9 @@ from std_msgs.msg import String
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'core'))
 import llm  # noqa: E402
 VLM_MODEL = llm.LOCAL_MODEL
+STALE_AFTER = 3.0  # seconds without a new camera picture before the last one is too old to describe
+FIRST_PICTURE_WAIT = 5.0  # camera_on_demand: seconds to wait for the first picture after starting to listen
+NO_PICTURE = 'I cannot see right now, the camera picture is not arriving.'
 # The camera's pictures are asked for reliably. Asked for as best effort, nearly every 2.7 MB colour picture from the
 # Orbbec driver was lost on the way (measured on the Jetson: 0.6 a second arrived, against 20 when reliable).
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
@@ -125,11 +129,20 @@ class SceneDescription(Node):
         self.bridge = CvBridge()
         self.mode = ''
         self.frame = None
+        self.frame_time = 0.0  # when the newest picture arrived
         self.busy = threading.Event()
 
         self.description_pub = self.create_publisher(String, param('description_topic', '/scene_description'), 10)
         self.create_subscription(String, param('mode_topic', '/mode'), self.on_mode, 10)
-        self.create_subscription(Image, param('image_topic', '/camera/color/image_raw'), self.on_image, CAMERA_QOS)
+        # camera_on_demand: listen to the camera only while describing. For a camera on another machine, whose pictures
+        # would otherwise fill the cable all the time (see object_detection.py)
+        self.image_topic = param('image_topic', '/camera/color/image_raw')
+        self.on_demand = param('camera_on_demand', False)
+        self.camera_sub = None
+        if self.on_demand:
+            self.create_timer(0.5, self.listen_while_describing)
+        else:
+            self.listen(True)
 
         if not llm.LOCAL_ENABLED:
             self.get_logger().info('The local vision model is off (local_llm:=false).')
@@ -145,7 +158,7 @@ class SceneDescription(Node):
         print('scene_description ready', flush=True)
 
     def on_image(self, msg):
-        self.frame = msg
+        self.frame, self.frame_time = msg, time.monotonic()
 
     def on_mode(self, msg):
         mode = msg.data.strip().lower()
@@ -155,23 +168,49 @@ class SceneDescription(Node):
         if mode in (self.mode_name, self.mode_name + ' detail'):  # 'description', or 'description detail' for the long one
             self.start_describe(detail=mode.endswith(' detail'))
 
+    def listen(self, on):
+        """Start or stop listening to the camera's pictures."""
+        if on and self.camera_sub is None:
+            self.camera_sub = self.create_subscription(Image, self.image_topic, self.on_image, CAMERA_QOS)
+        elif not on and self.camera_sub is not None:
+            self.destroy_subscription(self.camera_sub)
+            self.camera_sub = None
+
+    def listen_while_describing(self):
+        """camera_on_demand: stop listening once the description is done. On a timer, not in the worker thread."""
+        if not self.busy.is_set():
+            self.listen(False)
+
     def start_describe(self, detail=False):
-        if self.frame is None:
-            return self.description_pub.publish(String(data='I cannot see anything yet.'))
         if self.busy.is_set():
             return
+        if self.on_demand:
+            self.frame = None  # wait for a new picture, never an old one
+        elif self.frame is None:
+            return self.description_pub.publish(String(data='I cannot see anything yet.'))
+        # If the camera's pictures stopped arriving, the last one is not what is in front of the user now, so say so
+        # and describe nothing
+        elif time.monotonic() - self.frame_time > STALE_AFTER:
+            self.get_logger().warn(f'The newest camera picture is {time.monotonic() - self.frame_time:.0f} s old: not describing it.')
+            return self.description_pub.publish(String(data=NO_PICTURE))
         self.busy.set()
-        frame = self.bridge.imgmsg_to_cv2(self.frame, 'bgr8')
+        self.listen(True)
 
         def worker():
             try:
-                text = describe(self.vlm_model, frame, detail)
+                waited = time.monotonic()
+                while self.frame is None and time.monotonic() - waited < FIRST_PICTURE_WAIT:
+                    time.sleep(0.05)
+                message = self.frame
+                if message is None:
+                    self.get_logger().warn(f'No camera picture arrived in {FIRST_PICTURE_WAIT:g} s.')
+                    return self.description_pub.publish(String(data=NO_PICTURE))
+                text = describe(self.vlm_model, self.bridge.imgmsg_to_cv2(message, 'bgr8'), detail)
                 self.get_logger().info(text)
                 self.description_pub.publish(String(data=text))
             finally:
                 self.busy.clear()
         threading.Thread(target=worker, daemon=True).start()
-
 
 def main():
     rclpy.init()

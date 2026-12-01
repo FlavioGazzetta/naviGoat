@@ -165,6 +165,11 @@ def main():
 
     def on_done(msg):
         """Whoever drives a location / object / GPS goal says it has arrived. Following and manual have no goal."""
+        # While following, navigation also drives to spots (follow_to_navigation.py) and reports each one it reaches.
+        # That is the robot catching up, not the end of the request: without this, following ended at the first spot
+        if middleman.mode not in GOAL_MODES:
+            node.get_logger().info(f'Arrival report while not driving to a goal, ignored: {msg.data!r}')
+            return
         middleman.finish()
         announce('idle')
         response_pub.publish(String(data='Arrived.'))

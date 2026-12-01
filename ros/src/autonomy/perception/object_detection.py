@@ -100,10 +100,34 @@ class ObjectDetection(Node):
         self.preview_pub = self.create_publisher(CompressedImage, param('preview_topic', '/object_detection/image/compressed'), CAMERA_QOS)
         self.create_subscription(String, param('mode_topic', '/mode'), self.on_mode, 10)
         self.create_subscription(String, param('goal_topic', '/goal'), self.on_goal, 10)
-        self.create_subscription(Image, param('image_topic', '/camera/color/image_raw'), self.on_image, IMAGE_QOS)
-        self.create_subscription(Image, param('depth_topic', '/camera/depth_registered/image_rect'), self.on_depth, IMAGE_QOS)
-        self.create_subscription(CameraInfo, param('camera_info_topic', '/camera/color/camera_info'), self.on_info, IMAGE_QOS)
+        self.camera_topics = ((Image, param('image_topic', '/camera/color/image_raw'), self.on_image),
+                              (Image, param('depth_topic', '/camera/depth_registered/image_rect'), self.on_depth),
+                              (CameraInfo, param('camera_info_topic', '/camera/color/camera_info'), self.on_info))
+        # camera_on_demand: listen to the camera only during a search. For a camera on another machine: its pictures
+        # (4.6 MB for each colour and depth pair, 30 times a second) fill the cable, the camera then slows down for
+        # everything on its own machine too, and the people tracker there got 2 pictures a second instead of 10
+        self.on_demand = param('camera_on_demand', False)
+        self.camera_subs = []
+        if self.on_demand:
+            self.create_timer(0.5, self.listen_while_searching)
+        else:
+            self.listen(True)
         self.get_logger().info(f"Object detection ready. It searches while the mode is '{self.mode_name}'.")
+
+    def listen(self, on):
+        """Start or stop listening to the camera's pictures."""
+        if on and not self.camera_subs:
+            self.camera_subs = [self.create_subscription(kind, topic, callback, IMAGE_QOS) for kind, topic, callback in self.camera_topics]
+        elif not on and self.camera_subs:
+            for subscription in self.camera_subs:
+                self.destroy_subscription(subscription)
+            self.camera_subs = []
+            self.depth_msgs.clear()
+
+    def listen_while_searching(self):
+        """camera_on_demand: stop listening once the search is over. On a timer, not in the picture's own callback."""
+        if self.started is None:
+            self.listen(False)
 
     def on_mode(self, msg):
         mode = msg.data.strip().lower()
@@ -159,7 +183,10 @@ class ObjectDetection(Node):
         """Point YOLO at a word list: list words are instant, any other word is worked out by the server first (seconds)."""
         if words == self.vocabulary:
             return
-        if self.ask_yolo('/words', json.dumps(list(words)).encode(), timeout=120) is None:
+        # only a new word takes long (the server works its numbers out). For list words a slow answer means the request
+        # got lost, so give up after 5 s and ask again, not after 2 minutes
+        new_word = any(word not in KNOWN for word in words)
+        if self.ask_yolo('/words', json.dumps(list(words)).encode(), timeout=120 if new_word else 5) is None:
             time.sleep(1.0)  # the caller tries again while the list is still the wrong one
             return
         self.vocabulary = list(words)
@@ -179,6 +206,7 @@ class ObjectDetection(Node):
             return
         self.started, self.last_point, self.hits, self.target, self.target_box, self.look = time.monotonic(), None, 0, None, None, 0
         self.prev_target, self.misses, self.close_hits = None, 0, 0
+        self.listen(True)  # camera_on_demand: the pictures start arriving a moment later
         if not self.learning:
             self.get_logger().info(f'Looking for a {self.goal}.')
 
