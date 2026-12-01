@@ -3,16 +3,22 @@ rtabmap:
     map_frame_id: map
     publish_tf: true
     qos_imu: 1
+    cloud_output_voxelized: false
     Optimizer/Strategy: '1'
     Optimizer/GravitySigma: '0.3'
+    RGBD/LinearUpdate: '0'
+    RGBD/AngularUpdate: '0'
 
     # Occupancy grid. Heights are relative to base_link; the lidar sits 0.5 m above it and only sees upwards.
     # Set explicitly so values saved in an old database (e.g. MaxObstacleHeight 0.5) can't override them.
+    Grid/CellSize: '0.10'
     Grid/MaxGroundAngle: '45'
     Grid/NormalK: '20'
     Grid/MinGroundHeight: '-0.3'
     Grid/MaxGroundHeight: '0.1'
     Grid/MaxObstacleHeight: '1.5'  # keeps desks, people and walls, drops the ceiling (~2.6 m above base_link)
+    Grid/MinClusterSize: '1'
+    Grid/PreVoxelFiltering: 'true'
     Grid/RayTracing: 'true'
     Grid/NoiseFilteringRadius: '0.0'  # off: one L1 scan is only ~2k points, so the filter deleted most far-away obstacles
     Grid/NoiseFilteringMinNeighbors: '3'
