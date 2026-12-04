@@ -1,4 +1,14 @@
-# naviGoat
+# naviGoat - P3te: A socially aware blind guide robot, built on a P3at mobile base
+
+![Robot design](asset/full_cad.png)
+
+## Auto startup
+
+
+
+
+
+
 
 
 ## Setup
