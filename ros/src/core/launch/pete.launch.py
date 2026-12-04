@@ -49,6 +49,10 @@ def generate_launch_description():
         'colcon build --symlink-install --base-paths ros/src/autonomy/gps --packages-skip guide_sim"; exit 0; fi; '
         'source install/setup.bash 2>/dev/null; exec ros2 launch guide_bringup guide.launch.py "sim:=$1"')
     gps = ExecuteProcess(cmd=['bash', '-c', gps_start, workspace, arg('gps_sim')], output='screen', condition=IfCondition(arg('gps')))
+    # The real receiver's driver (hardware/gps): the module on the Jetson's serial pins, published on /gps/fix. Not with
+    # the simulator, which has its own GPS. It waits if there is no receiver on the port
+    gps_driver = ExecuteProcess(cmd=['python3', '-u', os.path.join(src, 'hardware', 'gps', 'gps_serial.py'), '--port', arg('gps_port')],
+                                output='screen', condition=IfCondition(PythonExpression(is_true('gps') + [' and not '] + is_true('gps_sim'))))
 
     return LaunchDescription([
         DeclareLaunchArgument('camera', default_value='true'),  # false when the Orbbec ROS 2 driver runs the camera
@@ -75,6 +79,7 @@ def generate_launch_description():
         DeclareLaunchArgument('follow', default_value=arg('people')),  # person following starts with the tracker; follow:=false leaves it out
         DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the spots to navigation (the robot moves)
         DeclareLaunchArgument('gps', default_value='false'),  # true also starts the GPS layer ("GPS take me to ...")
+        DeclareLaunchArgument('gps_port', default_value='/dev/ttyTHS1'),  # the receiver's serial port (pins 8 and 10)
         DeclareLaunchArgument('gps_sim', default_value='false'),  # true: with its simulated robot, GPS and Nav2 (needs guide_sim built)
         # How old (seconds since the camera took the picture) a tracking result may be before following gives up. The
         # node's own 0.5 is too tight on the Jetson: results are normally 0.2-0.3 s old and now and then over 0.5 s
@@ -98,4 +103,5 @@ def generate_launch_description():
         following,
         follow_drive,
         gps,
+        gps_driver,
     ])

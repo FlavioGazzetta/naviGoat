@@ -1,0 +1,30 @@
+# Starts Pete when the Jetson is switched on, with nobody logged in, and starts it again if it stops.
+#
+# It runs start_pete.sh with the arguments in ~/pete.args (one line, e.g. "voice:=true camera:=false follow:=true
+# follow_drive:=true yolo_url:=http://10.42.0.1:8767"; no file means no arguments). With voice:=true and the headset
+# switched off, start_pete.sh gives up and this service tries again every 10 seconds until the headset is there.
+# Another headset than the script's own: its Bluetooth address in ~/pete.headset, as one line AIRPODS=58:18:62:14:96:56
+# (pair it once first: bluetoothctl pair, trust, connect).
+#
+# Install once, on the Jetson, as the normal user (not root: the headset's sound belongs to the user):
+#   mkdir -p ~/.config/systemd/user && cp ~/naviGoat/ros/src/core/pete.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable pete.service
+#   sudo loginctl enable-linger $USER        (the user's services then start at boot, without a login)
+#
+#   systemctl --user restart pete        after changing ~/pete.args
+#   systemctl --user stop pete           stop it (until the next boot; "disable" to keep it off)
+#   journalctl --user -u pete -f         what Pete prints
+[Unit]
+Description=Pete (NaviGoat voice, middleman and perception)
+
+[Service]
+EnvironmentFile=-%h/pete.headset
+# Docker starts with the system, the user's services may be earlier
+ExecStartPre=/bin/bash -c 'until docker info >/dev/null 2>&1; do sleep 2; done'
+ExecStart=/bin/bash -c 'exec %h/naviGoat/ros/src/core/start_pete.sh $(cat %h/pete.args 2>/dev/null)'
+ExecStop=/usr/bin/docker stop -t 10 navigoat-dev
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

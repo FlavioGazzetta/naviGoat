@@ -48,8 +48,12 @@ if [ -f ~/pete.env ]; then ENV_FILE=(--env-file ~/pete.env); else echo "No ~/pet
 mkdir -p ~/.nv-cache  # Ollama's compiled GPU code, kept between runs
 mkdir -p ~/.local/share/navigoat  # the GPS layer's saved place look-ups, kept between runs (gps:=true)
 
+# started at boot (pete.service) there is no terminal, and "docker run -t" refuses to start without one
+TERMINAL=-i
+[ -t 0 ] && TERMINAL=-it
+
 docker rm -f navigoat-dev >/dev/null 2>&1
-exec docker run --rm -it --name navigoat-dev --network=host --ipc=host --runtime nvidia --gpus all \
+exec docker run --rm $TERMINAL --name navigoat-dev --network=host --ipc=host --runtime nvidia --gpus all \
   --privileged -v /dev:/dev -v "$REPO:/workspace" -v ~/.nv-cache:/root/.nv -v ~/.local/share/navigoat:/root/.local/share/navigoat \
   -v "$RUNTIME_DIR/pulse:$RUNTIME_DIR/pulse" -e PULSE_SERVER=unix:$RUNTIME_DIR/pulse/native \
   "${ENV_FILE[@]}" "${PETE_IMAGE:-navigoat:dev}" bash -c "$OLLAMA source /opt/ros/jazzy/setup.bash && $WORKSPACE \
