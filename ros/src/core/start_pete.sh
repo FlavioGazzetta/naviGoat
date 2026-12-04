@@ -1,7 +1,8 @@
 #!/bin/bash
 # Starts all of Pete on the Jetson with one command: the container (GPU, camera, sound), Ollama, and pete.launch.py.
 #
-#   ros/src/core/start_pete.sh                 camera, perception, middleman
+#   ros/src/core/start_pete.sh                 perception and the middleman, on another machine's camera topics
+#   ros/src/core/start_pete.sh camera:=true    also the camera's driver, when the camera is plugged into this machine
 #   ros/src/core/start_pete.sh voice:=true     also the headset, Whisper and the voice node
 #
 #   ros/src/core/start_pete.sh voice:=true show:=true     for a demo: Pete speaks through the laptop's speakers and

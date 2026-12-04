@@ -55,7 +55,9 @@ def generate_launch_description():
                                 output='screen', condition=IfCondition(PythonExpression(is_true('gps') + [' and not '] + is_true('gps_sim'))))
 
     return LaunchDescription([
-        DeclareLaunchArgument('camera', default_value='true'),  # false when the Orbbec ROS 2 driver runs the camera
+        # Off unless asked for: the camera is plugged into the navigation Jetson, whose launch runs it, and Pete reads
+        # its topics. camera:=true starts Pete's own driver, for a camera plugged into this machine
+        DeclareLaunchArgument('camera', default_value='false'),
         DeclareLaunchArgument('search_time', default_value='5.0'),
         DeclareLaunchArgument('use_qwen', default_value='true'),  # the middleman shares scene description's loaded Qwen
         # false: the local model is never loaded or asked (about 0.9 GB less). Claude answers alone; offline, descriptions

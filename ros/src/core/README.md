@@ -82,7 +82,7 @@ On the Jetson, [start_pete.sh](start_pete.sh) does everything: the headset and W
 ```
 
 
-[launch/pete.launch.py](launch/pete.launch.py) starts the camera, perception (scene description, then object detection once Qwen has loaded) and the middleman with one command. The container needs the camera (`--privileged -v /dev:/dev`) and the GPU, as in [perception's README](../autonomy/perception/README.md):
+[launch/pete.launch.py](launch/pete.launch.py) starts perception (scene description, then object detection once Qwen has loaded) and the middleman with one command. The camera's driver is started only with `camera:=true`. The container needs the GPU and, for that driver, the camera (`--privileged -v /dev:/dev`), as in [perception's README](../autonomy/perception/README.md):
 
 ```bash
 ros2 launch /workspace/ros/src/core/launch/pete.launch.py
@@ -90,7 +90,7 @@ ros2 launch /workspace/ros/src/core/launch/pete.launch.py
 
 | Argument | Default | |
 | --- | --- | --- |
-| `camera` | `true` | `false` when the Orbbec ROS 2 driver runs the camera instead |
+| `camera` | `false` | Pete reads the camera topics another launch publishes (the navigation Jetson's). `true` starts Pete's own driver, for a camera plugged into this machine |
 | `search_time` | `5.0` | seconds object detection looks for a goal |
 | `local_llm` | `true` | `false`: the local model is never loaded or asked, and `start_pete.sh` does not start Ollama (about 0.9 GB less memory). Claude answers alone; offline or without a key, descriptions say "I cannot reach the vision model." and the middleman uses its rules only. Outside this launch file: `PETE_LOCAL_LLM=false` |
 | `use_qwen` | `true` | as above. Here it is on by default: Ollama runs in the same container for scene description, so the middleman shares that loaded Qwen |
