@@ -48,12 +48,30 @@ def normalise(name):
 
 
 def depth_at(box, depth, scale):
-    """Median depth (m) over the middle half of the box, ignoring holes. None if there is too little."""
+    """(how far away (m) the object in the box is, how direct the reading is: 0 is best), or None. Best is the median
+    depth over the middle half of the box, ignoring holes.
+
+    The depth picture has many holes: it has no values on dark or shiny things (a phone's screen) or at the left and
+    right edges of the colour picture, which the depth camera does not cover. Measured in a bedroom, a quarter of it had
+    a value, and a pillow YOLO was sure of (0.48) had none in its middle, so it could never be found. With too few
+    values in the middle, the whole box is used, then a frame around the box of half and of once its size. There the
+    nearer quarter of the values counts, not the median: around an object is what it lies on or leans against, about as
+    far away as it is, and the background behind it, which is further."""
     x1, y1, x2, y2 = box
     w, h = x2 - x1, y2 - y1
-    patch = depth[int(y1 + h / 4):int(y2 - h / 4) + 1, int(x1 + w / 4):int(x2 - w / 4) + 1]
-    valid = patch[patch > 0]
-    return float(np.median(valid)) * scale if valid.size > 20 else None
+    for level, grow in enumerate((-0.25, 0.0, 0.5, 1.0)):
+        patch = depth[max(0, int(y1 - grow * h)):int(y2 + grow * h) + 1, max(0, int(x1 - grow * w)):int(x2 + grow * w) + 1]
+        valid = patch[patch > 0]
+        if valid.size > 20:
+            return float(np.median(valid) if grow < 0 else np.percentile(valid, 25)) * scale, level
+    return None
+
+
+def same_place(a, b):
+    """True if two boxes are the same object seen in two looks: their middles are less than half the larger box apart
+    (plus a few pixels, for a small object whose box shifts a little between a wide look and a close-up)."""
+    reach = 0.5 * max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1]) + 16
+    return math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2) <= reach
 
 
 class ObjectDetection(Node):
@@ -62,6 +80,11 @@ class ObjectDetection(Node):
         param = lambda name, default: self.declare_parameter(name, default).value
         self.mode_name = param('mode_name', 'perception')
         self.search_time = param('search_time', 5.0)  # YOLO runs this long per search, then the last location is sent
+        # The search ends sooner once it is sure (this many sightings, 3 of them in the close-up), and runs this much
+        # longer while it follows something it has not seen often enough yet: at 8 pictures a second a small object
+        # gets few looks in 5 s
+        self.sure_hits = param('sure_hits', 6)
+        self.extra_time = param('extra_time', 3.0)
         # Not lower: tested on COCO128, 0.15 found 2 more of 18 bottles but called 5 more other things 'bottle'.
         self.confidence = param('confidence', 0.25)
         self.image_size = param('image_size', 640)
@@ -69,15 +92,18 @@ class ObjectDetection(Node):
         self.tile_reach = param('tile_reach', 0.15)  # how far past the middle a quarter may reach, as a share of the frame height
         self.frame_id = param('frame_id', 'camera_link')
         self.confirm_frames = param('confirm_frames', 3)  # sightings of the same object before 'found', so one-off flukes are ignored
-        self.track_gate = param('track_gate', 0.5)
         self.lost_after = param('lost_after', 1.0)
         self.lost_looks = param('lost_looks', 6)
-        self.prev_target = None  # where the last followed object was lost, to recognise it when it is seen again
+        self.prev_box = None  # where in the picture the last followed object was lost, to recognise it when it is seen again
         self.close_hits = 0  # sightings of the followed object in the zoomed close-up around it
         self.misses = 0
         self.focused = False  # whether this look was a crop around the followed object
-        self.target = None  # (x, y, z) of the object being followed
-        self.target_box = None  # its last box in pixels: while following it, YOLO looks at a crop around it
+        # The followed object's last box in pixels: while following it, YOLO looks at a crop around it. The object is
+        # followed by where its box is in the picture, not by its distance: that YOLO sees it and how far away it is
+        # are two questions. The depth camera often has no value on a small or dark object two metres away, and when
+        # every sighting needed its own reading such an object was seen in most looks and never confirmed
+        self.target_box = None
+        self.depths = []  # the followed object's depth readings in this search, as (how direct, metres)
         self.target_seen = 0.0
 
         self.yolo_url = param('yolo_url', 'http://127.0.0.1:8767')  # yolo_server.py
@@ -85,7 +111,11 @@ class ObjectDetection(Node):
         self.wanted = list(VOCABULARY)  # the list the goal needs; differs from vocabulary while a new word is learnt
         self.learning = False
         self.hits = 0  # sightings of the followed object
-        self.look = 0  # counts YOLO looks: even = whole frame, odd = the next quarter
+        self.look = 0  # counts YOLO looks: every third is the whole frame, the others the next quarter
+        self.quarter = 0  # counts the looks at a quarter
+        # Why a search saw the goal without finding it, said in the log when it ends: all looks, looks with a goal box,
+        # sightings of the followed object without a depth reading, and looks that only showed another one
+        self.looks = self.seen = self.no_depth = self.elsewhere = 0
         self.bridge = CvBridge()
         self.mode = ''
         self.goal = ''
@@ -108,6 +138,7 @@ class ObjectDetection(Node):
         # everything on its own machine too, and the people tracker there got 2 pictures a second instead of 10
         self.on_demand = param('camera_on_demand', False)
         self.camera_subs = []
+        self.create_timer(0.5, self.end_without_pictures)
         if self.on_demand:
             self.create_timer(0.5, self.listen_while_searching)
         else:
@@ -128,6 +159,11 @@ class ObjectDetection(Node):
         """camera_on_demand: stop listening once the search is over. On a timer, not in the picture's own callback."""
         if self.started is None:
             self.listen(False)
+
+    def end_without_pictures(self):
+        """The search's time is checked as each picture arrives; if the camera stops, end the search all the same."""
+        if self.started is not None and not self.learning and time.monotonic() - self.started >= self.search_time + self.extra_time + 1.0:
+            self.finish()
 
     def on_mode(self, msg):
         mode = msg.data.strip().lower()
@@ -204,8 +240,11 @@ class ObjectDetection(Node):
     def start_search(self):
         if not self.goal:
             return
-        self.started, self.last_point, self.hits, self.target, self.target_box, self.look = time.monotonic(), None, 0, None, None, 0
-        self.prev_target, self.misses, self.close_hits = None, 0, 0
+        self.started, self.last_point, self.hits, self.target_box, self.look = time.monotonic(), None, 0, None, 0
+        self.depths = []
+        self.quarter = 0
+        self.looks = self.seen = self.no_depth = self.elsewhere = 0
+        self.prev_box, self.misses, self.close_hits = None, 0, 0
         self.listen(True)  # camera_on_demand: the pictures start arriving a moment later
         if not self.learning:
             self.get_logger().info(f'Looking for a {self.goal}.')
@@ -228,15 +267,20 @@ class ObjectDetection(Node):
         point, boxes, chosen, region = self.locate(frame, msg.header.stamp)
         self.misses = 0 if chosen is not None else self.misses + self.focused
         if self.misses >= self.lost_looks:  # gone from where it was: drop it and look at the whole frame next
-            self.prev_target = self.target
-            self.target, self.target_box, self.misses, self.look = None, None, 0, 0
+            self.prev_box = self.target_box
+            self.target_box, self.misses, self.look = None, 0, 0
         self.publish_preview(frame, boxes, chosen, point, region)
         # Also seen at least once in the zoomed close-up: things that only look like the goal in the wide view (seen from
         # far, at low detail) are not reported
         if point is not None and self.hits >= self.confirm_frames and self.close_hits >= 1:
             point.header.stamp = msg.header.stamp
             self.last_point = point  # where it was last seen, sent when the search ends
-        if time.monotonic() - self.started >= self.search_time:
+        elapsed = time.monotonic() - self.started
+        sure = self.last_point is not None and self.hits >= self.sure_hits and self.close_hits >= 3
+        # followed right now but not seen often enough yet, or without a distance yet: a little longer, the next looks
+        # may bring it
+        nearly = self.last_point is None and chosen is not None and elapsed < self.search_time + self.extra_time
+        if sure or (elapsed >= self.search_time and not nearly):
             self.finish()
 
     def finish(self):
@@ -248,7 +292,15 @@ class ObjectDetection(Node):
             self.get_logger().info(f'Found the {self.goal}, last seen at x={p.x:.2f} m, y={p.y:.2f} m.')
         else:
             self.status_pub.publish(String(data=f'not_found:{self.goal}'))
-            self.get_logger().info(f'No {self.goal} found in {self.search_time:g} s.')
+            took = time.monotonic() - self.started
+            if self.seen:
+                self.get_logger().info(
+                    f'No {self.goal} found in {took:.1f} s. YOLO saw one in {self.seen} of {self.looks} looks, but it was not confirmed: '
+                    f'{self.hits} sightings of the one it followed (needs {self.confirm_frames}), {self.close_hits} in the close-up '
+                    f'(needs 1), {len(self.depths)} depth readings (needs 1; {self.no_depth} sightings had none), '
+                    f'{self.elsewhere} looks showed only another one.')
+            else:
+                self.get_logger().info(f'No {self.goal} found in {took:.1f} s: YOLO never saw one in {self.looks} looks.')
         self.started = None
 
     def next_region(self, shape):
@@ -266,9 +318,12 @@ class ObjectDetection(Node):
             cy = min(max((y1 + y2) / 2, ch / 2), h - ch / 2)
             return int(cx - cw / 2), int(cy - ch / 2), int(cx + cw / 2), int(cy + ch / 2)
         self.look += 1
-        if not self.tiles or self.look % 2:
+        # The whole frame first and then every third look: a big object is found in the first look, a small one only
+        # in the quarters, where it is twice as large for YOLO
+        if not self.tiles or self.look % 3 == 1:
             return 0, 0, w, h
-        corner = (self.look // 2) % 4  # top left, top right, bottom left, bottom right
+        corner = self.quarter % 4  # top left, top right, bottom left, bottom right
+        self.quarter += 1
         reach = random.uniform(0.3, 1.0) * self.tile_reach * min(w, h)
         angle = random.uniform(0, math.pi / 2)
         dx, dy = reach * math.cos(angle), reach * math.sin(angle)  # how far past the middle, towards the far side
@@ -282,54 +337,68 @@ class ObjectDetection(Node):
         x0, y0, x1, y1 = region
         boxes = sorted((([b[0] + x0, b[1] + y0, b[2] + x0, b[3] + y0], b[4])  # back to whole-frame pixels
                         for b in self.detect(frame[y0:y1, x0:x1]) if b[5] == self.goal), key=lambda b: -b[1])  # the goal only; other words just compete
+        self.looks += 1
+        self.seen += bool(boxes)
         if not boxes:
             return None, boxes, None, region  # a look that missed it (e.g. another quarter) doesn't undo the sightings
+        now = time.monotonic()
+        if self.target_box is not None and now - self.target_seen > self.lost_after:
+            self.prev_box, self.target_box = self.target_box, None  # lost it: pick again
+        depth, scale = self.depth_image(frame, stamp)
+
+        if self.target_box is None:
+            # Found again where it was lost (a small object that YOLO misses now and then): keep counting its sightings.
+            # Otherwise a new object: the nearest one with a depth reading, or with none the one YOLO is surest of
+            pick = next((box for box, _ in boxes if self.prev_box is not None and same_place(box, self.prev_box)), None)
+            if pick is None:
+                self.hits, self.close_hits, self.depths = 0, 0, []
+                measured = [(depth_at(box, depth, scale), box) for box, _ in boxes] if depth is not None else []
+                pick = min((m for m in measured if m[0] is not None), key=lambda m: m[0][0], default=(None, boxes[0][0]))[1]
+        else:
+            middle = lambda box: ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            here = middle(self.target_box)
+            pick = min((box for box, _ in boxes if same_place(box, self.target_box)), key=lambda box: math.dist(middle(box), here), default=None)
+            if pick is None:  # only other objects in view: don't swap to them
+                self.elsewhere += 1
+                return None, boxes, None, region
+
+        self.target_box, self.target_seen, self.hits = pick, now, self.hits + 1
+        self.close_hits += self.focused
+        reading = depth_at(pick, depth, scale) if depth is not None else None
+        if reading is not None:
+            self.depths.append((reading[1], reading[0]))
+        else:
+            self.no_depth += 1
+        if not self.depths or self.intrinsics is None:
+            return None, boxes, pick, region  # seen, but how far away is not known yet
+        # The distance: the median of the most direct readings so far, so one look that measured the wall behind the
+        # object does not move it
+        best = min(level for level, _ in self.depths)
+        z = float(np.median([metres for level, metres in self.depths if level == best]))
+        fx, fy, cx, cy = self.intrinsics
+        u, v = (pick[0] + pick[2]) / 2, (pick[1] + pick[3]) / 2
+        point = PointStamped()
+        point.header.frame_id = self.frame_id
+        point.point.x, point.point.y, point.point.z = z, -(u - cx) * z / fx, -(v - cy) * z / fy  # optical frame to x forward, y left, z up
+        return point, boxes, pick, region
+
+    def depth_image(self, frame, stamp):
+        """(the depth picture for this colour frame, what one unit is in metres), or (None, None) with a warning."""
         if self.intrinsics is None:
             self.get_logger().warn('Waiting for the camera info.', throttle_duration_sec=5.0)
-            return None, boxes, None, region
-
         depth_msg = self.depth_for(stamp)
         if depth_msg is None:
             self.get_logger().warn('Waiting for the depth image.', throttle_duration_sec=5.0)
-            return None, boxes, None, region
+            return None, None
         depth = self.bridge.imgmsg_to_cv2(depth_msg, 'passthrough')  # a view of the message, nothing converted yet
         if depth.shape[:2] != frame.shape[:2]:
             self.get_logger().warn('Depth is not aligned to colour; turn on depth registration in the camera driver.', throttle_duration_sec=5.0)
-            return None, boxes, None, region
-        scale = 0.001 if depth_msg.encoding == '16UC1' else 1.0  # 16UC1 is mm, 32FC1 m
-        fx, fy, cx, cy = self.intrinsics
-        candidates = []  # (position, box) of every goal detection with a depth reading
-        for box, _ in boxes:
-            z = depth_at(box, depth, scale)
-            if z is not None:
-                u, v = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-                candidates.append((np.array([z, -(u - cx) * z / fx, -(v - cy) * z / fy]), box))  # optical frame to x forward, y left, z up
-
-        now = time.monotonic()
-        if self.target is not None and now - self.target_seen > self.lost_after:
-            self.prev_target = self.target
-            self.target, self.target_box = None, None  # lost it: pick again
-        if self.target is None:
-            pick = min(candidates, key=lambda c: np.linalg.norm(c[0]), default=None)  # the closest one
-            # Found again where it was lost (a small object that YOLO misses now and then): keep counting its sightings
-            if pick is None or self.prev_target is None or np.linalg.norm(pick[0] - self.prev_target) > self.track_gate:
-                self.hits, self.close_hits = 0, 0
-        else:
-            pick = min(candidates, key=lambda c: np.linalg.norm(c[0] - self.target), default=None)  # the same one as before
-            if pick is not None and np.linalg.norm(pick[0] - self.target) > self.track_gate:
-                pick = None  # only other objects in view: don't swap to them
-        if pick is None:
-            return None, boxes, None, region
-
-        self.target, self.target_box, self.target_seen, self.hits = pick[0], pick[1], now, self.hits + 1
-        self.close_hits += self.focused
-        point = PointStamped()
-        point.header.frame_id = self.frame_id
-        point.point.x, point.point.y, point.point.z = (float(c) for c in pick[0])
-        return point, boxes, pick[1], region
+            return None, None
+        return depth, 0.001 if depth_msg.encoding == '16UC1' else 1.0  # 16UC1 is mm, 32FC1 m
 
     def publish_preview(self, frame, boxes, chosen, point, region):
-        """Green box: the detection sent to navigation. Grey: other detections (no depth reading, or less confident)."""
+        """Green box: the followed object, with its distance. Yellow: followed, but no depth reading yet. Grey: other
+        detections of the same word."""
         scale = 640 / frame.shape[1]
         image = cv2.resize(frame, (640, int(frame.shape[0] * scale)))
         if region is not None and region != (0, 0, frame.shape[1], frame.shape[0]):
@@ -337,8 +406,12 @@ class ObjectDetection(Node):
         for box, conf in boxes:
             x1, y1, x2, y2 = (int(c * scale) for c in box)
             is_chosen = box is chosen
-            label = f'{self.goal} {point.point.x:.1f} m' if is_chosen else f'{self.goal} {conf:.2f}'
-            colour = (0, 200, 0) if is_chosen else (160, 160, 160)
+            if is_chosen and point is not None:
+                label, colour = f'{self.goal} {point.point.x:.1f} m', (0, 200, 0)
+            elif is_chosen:
+                label, colour = f'{self.goal} no distance yet', (0, 200, 255)
+            else:
+                label, colour = f'{self.goal} {conf:.2f}', (160, 160, 160)
             cv2.rectangle(image, (x1, y1), (x2, y2), colour, 2)
             cv2.putText(image, label, (x1, max(y1 - 6, 14)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, colour, 2)
         cv2.putText(image, f'YOLO: looking for {self.goal}', (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 255), 2)
