@@ -10,7 +10,7 @@ Status tags: **changed, not tested yet** / **tested offline only** / **idea, not
   as the controller. The MPPI settings are still in the file as `FollowPathMPPI`, but they aren't loaded.
 - **Sim** (`config/nav2_sim_params.yaml`): Smac Hybrid-A* planner (Dubins, 0.4 m turning radius) with MPPI (DiffDrive).
 - **Footprint** is a polygon, not a circle: 0.52 x 0.52 m on the real robot, 0.60 x 0.52 m in sim. `robot_radius` is
-  ignored when a footprint is set. Since 2026-12-05 (J) the real robot's footprint is 0.57 x 0.67 m, for the enclosure
+  ignored when a footprint is set. Since 2026-12-05 (J) the real robot's footprint is 0.57 x 0.61 m, for the enclosure
   and the camera.
 - **MPPI** uses `CostCritic`, not `ObstaclesCritic`, so there is no `collision_margin_distance`. The clearance comes
   from the inflation layer.
@@ -230,8 +230,10 @@ them. This costs more CPU on the Jetson, so watch it.
   - the camera's `expected_update_rate` was back at 0.5 s (the earlier 2.0 had been lost), so in camera mode the
     costmap went "not current" and the controller aborted (`Costmap timed out waiting for update`).
 - **Change**:
-  - `footprint` in both costmaps: `[[0.31, 0.335], [-0.26, 0.335], [-0.26, -0.335], [0.31, -0.335]]`: the enclosure
-    blocks (+-0.3245), the camera at the front (~0.30) and the Pioneer's back (-0.25), plus ~1 cm. The voxel layer
+  - `footprint` in both costmaps: `[[0.31, 0.305], [-0.26, 0.305], [-0.26, -0.305], [0.31, -0.305]]`: the enclosure
+    blocks (+-0.2945), the camera at the front (~0.30) and the Pioneer's back (-0.25), plus ~1 cm. The blocks were
+    first 9 cm wide in the URDF (sides +-0.335); measured again they're 6 cm, and the URDF blocks were narrowed to
+    match. The voxel layer
     clears everything inside the footprint (`footprint_clearing_enabled`, on by default), so returns from the robot's
     own body stop being obstacles.
   - Depth camera source: `min_obstacle_height` 0.05 -> 0.10 m, `expected_update_rate` 0.5 -> 2.0 s.
@@ -243,7 +245,7 @@ them. This costs more CPU on the Jetson, so watch it.
   4 m for it (K), which put the controller loop down to 5-9 Hz instead of 20. Both were put back the same day.
 - **To watch**:
   - Smac 2D only checks the robot's centre, not the footprint. The footprint is close to square now (0.26-0.31 m to
-    the front and back, 0.335 m to the sides), so this matters much less than with the 1.82 m mistake.
+    the front and back, 0.305 m to the sides), so this matters much less than with the 1.82 m mistake.
   - Returns behind the robot but outside the footprint (the person holding the handle) are still obstacles.
   - Max's URDF change also reset the camera's pose to `0.28 0 0.18`, level, without the floor-fit tilt from F
     (4.6 deg down, -1.7 deg roll). If the camera is still tilted on the robot, the floor will show up as obstacles

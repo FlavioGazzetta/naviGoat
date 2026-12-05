@@ -66,7 +66,7 @@
     <visual>
       <origin xyz="${x} ${y} 0"/>
       <geometry>
-        <box size="0.054 0.09 0.03"/>
+        <box size="0.054 0.06 0.03"/>
       </geometry>
       <material name="enclosure_grey">
         <color rgba="0.7 0.7 0.7 0.6"/>
@@ -75,17 +75,18 @@
     <collision>
       <origin xyz="${x} ${y} 0"/>
       <geometry>
-        <box size="0.054 0.09 0.03"/>
+        <box size="0.054 0.06 0.03"/>
       </geometry>
     </collision>
   </xacro:macro>
 
-  <!-- align blocks with wheel centres and start at outer tyre faces -->
+  <!-- align blocks with wheel centres and start at outer tyre faces (y 0.2345). 6 cm wide (was 0.09), so they
+       reach y +-0.2945: the footprint in nav2_params.yaml uses that plus 1 cm -->
   <link name="enclosure">
-    <xacro:enclosure_block x="0.135" y="0.2795"/>
-    <xacro:enclosure_block x="0.135" y="-0.2795"/>
-    <xacro:enclosure_block x="-0.134" y="0.2795"/>
-    <xacro:enclosure_block x="-0.134" y="-0.2795"/>
+    <xacro:enclosure_block x="0.135" y="0.2645"/>
+    <xacro:enclosure_block x="0.135" y="-0.2645"/>
+    <xacro:enclosure_block x="-0.134" y="0.2645"/>
+    <xacro:enclosure_block x="-0.134" y="-0.2645"/>
   </link>
 
   <joint name="base_enclosure_joint" type="fixed">
