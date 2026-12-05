@@ -66,6 +66,27 @@
     <child link="camera_link"/>
   </joint>
 
+  <!-- the enclosure on the base: 0.90 m to each side of the centre (1.80 m wide), about the Pioneer's length, reaching
+       no further forward than the camera. Visual only, as a thin slab on the top plate: its height isn't modelled.
+       Nav2 uses the footprint in nav2_params.yaml for collisions, which has the same outline -->
+  <link name="enclosure">
+    <visual>
+      <geometry>
+        <box size="0.54 1.80 0.03"/>
+      </geometry>
+      <material name="enclosure_grey">
+        <color rgba="0.7 0.7 0.7 0.6"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="top_plate_enclosure_joint" type="fixed">
+    <!-- x: centred between the back (-0.26 m) and the front (+0.28 m) of base_link; the top plate is 3 mm forward -->
+    <origin xyz="0.007 0 0.015" rpy="0 0 0"/>
+    <parent link="top_plate"/>
+    <child link="enclosure"/>
+  </joint>
+
   <link name="camera_color_optical_frame"/>
   <joint name="camera_optical_joint" type="fixed">
     <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679"/>

@@ -202,6 +202,52 @@ them. This costs more CPU on the Jetson, so watch it.
 - **Checked**: the generated params for every combination of `use_lidar` / `use_depth_camera` / `local_obstacles`
   have the right sources, and the social layer, inflation and the no-spin trees stay in.
 
+### J. Enclosure footprint, and false obstacles in the local costmap: changed, not tested yet (2026-12-05)
+
+- **Problem 1, the enclosure**: the robot now has an enclosure reaching 0.90 m to each side of the centre (1.80 m
+  wide), about the Pioneer's length. The footprint was still the bare Pioneer (0.52 x 0.52 m), so Nav2 let the sides
+  hit things.
+- **Problem 2, false obstacles**: the local costmap kept marking obstacles that weren't there and blocked the robot
+  (worked around with `local_obstacles:=false`). Measured on the robot with the lidar:
+  - every scan had 7-37 points within 0.45 m of the centre, almost all behind it, 0.55-0.8 m high: the handle, the
+    person holding it, or the enclosure. With `obstacle_min_range` 0 and `mark_threshold` 0, each one was marked, so
+    the robot sat in obstacles at its back edge and couldn't turn on the spot.
+  - the camera marked a band of returns 5-16 cm high about 1 m ahead: floor or a real low object, not separable from
+    the data. `min_obstacle_height` was 0.05 m.
+  - the camera's `expected_update_rate` was back at 0.5 s (the earlier 2.0 had been lost), so in camera mode the
+    costmap went "not current" and the controller aborted (`Costmap timed out waiting for update`).
+- **Change**:
+  - `footprint` in both costmaps: `[[0.28, 0.91], [-0.27, 0.91], [-0.27, -0.91], [0.28, -0.91]]` (the enclosure plus
+    ~1 cm). The voxel layer clears everything inside the footprint (`footprint_clearing_enabled`, on by default), so
+    returns from the robot's own body and enclosure stop being obstacles.
+  - Depth camera source: `min_obstacle_height` 0.05 -> 0.10 m, `expected_update_rate` 0.5 -> 2.0 s.
+  - `pioneer3at_lidar.xacro`: an `enclosure` link, a 0.54 x 1.80 m slab on the top plate, so RViz shows it. Visual
+    only.
+- **To watch**:
+  - Smac 2D only checks the robot's centre against the costmap, not the footprint. With a footprint this far from
+    round (0.27 m to the front and back, 0.91 m to the sides), it can plan paths where a side passes through a wall.
+    RPP checks the whole footprint (`use_collision_detection`) and stops before a collision, so the robot stops
+    instead of crashing. If that happens often: a circular footprint (`robot_radius` 0.92) in the global costmap
+    only, or a planner that checks the footprint (Smac Hybrid-A* or Lattice).
+  - Turning on the spot now sweeps a 0.95 m circle: someone standing beside or behind the robot inside it blocks the
+    turn.
+  - At 1.80 m wide, the robot no longer fits through ordinary doors or narrow corridors.
+  - Returns behind the robot but outside the footprint (the person holding the handle) are still obstacles.
+
+### K. Faster costmaps and replanning, wider local costmap: changed, not tested yet (2026-12-05)
+
+- **Problem**: RViz showed the global costmap once a second and the local one twice a second, while the planner only
+  replanned once a second, so people and new obstacles reached the path late. With the 1.80 m enclosure (J), the 3 x 3 m
+  local costmap only saw 0.6 m past the robot's sides.
+- **Change** (`config/nav2_params.yaml`, `behavior_trees/`):
+  - local costmap: `width`/`height` 3 -> 4 m, `publish_frequency` 2 -> 5 Hz (it already updated at 5 Hz).
+  - global costmap: `update_frequency` 3 -> 5 Hz, `publish_frequency` 1 -> 5 Hz. Both costmaps send the whole map on
+    each publish (`always_send_full_costmap`), so this is more traffic to RViz over the cable.
+  - replanning: the `RateController` in `navigate_to_pose_no_spin.xml` and `navigate_to_pose_position_only.xml`
+    1.0 -> 2.0 Hz. (`navigate_through_poses_no_spin.xml` stays at 0.333 Hz.)
+- **To watch**: CPU of `planner_server` and `controller_server` on the Jetson. If it's too much, the publish rates only
+  matter for RViz and can go back down without changing how the robot drives.
+
 ## Ideas not tried yet
 
 ### MPPI on the real robot again
@@ -348,6 +394,10 @@ To read the CPU: open `htop`, filter on `controller_server`, and note a rough av
 - G: just leave `local_obstacles` at its default (`true`); to remove it, take the `sources` rewrites and the argument
   out of `navigation_robot.launch.py`.
 - I: `warn_distance` back to 1.2 and `only_when_moving` back to True in `feedback_node.py` (or set them as parameters).
+- J: footprint back to `[[0.26, 0.26], [-0.26, 0.26], [-0.26, -0.26], [0.26, -0.26]]` in both costmaps, the depth
+  camera's `min_obstacle_height` back to 0.05, and remove the `enclosure` link and joint from `pioneer3at_lidar.xacro`.
+- K: local `width`/`height` back to 3 and `publish_frequency` to 2.0; global `update_frequency` back to 3.0 and
+  `publish_frequency` to 1.0; `RateController hz` back to 1.0 in the two navigate_to_pose trees.
 - H: back to E (everything position-only): set `goal_behavior_tree:=''` on places_node and make the default trees use
   `general_goal_checker`. Back to before E: `goal_checker_plugins: ["precise_goal_checker"]` and drop
   `goal_checker_id` from the trees.
