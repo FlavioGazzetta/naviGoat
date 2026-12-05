@@ -244,12 +244,13 @@ local_costmap:
       global_frame: odom
       robot_base_frame: base_link
       rolling_window: true
-      width: 4    # was 3: the robot is 1.80 m wide with the enclosure, so 3 m only saw 0.6 m past its sides.
-      height: 4   # 4 m covers the sides plus the 0.8 m inflation
+      width: 3
+      height: 3
       resolution: 0.05
-      # Pioneer 3-AT body (~0.51 x 0.50 m, base_link in the middle), ~1 cm margin. x forward, y left.
-      # The camera is no longer sticking out the front, so no nose. If something is mounted past the body again, add it here.
-      footprint: "[[0.28, 0.91], [-0.27, 0.91], [-0.27, -0.91], [0.28, -0.91]]"  # enclosure: 0.90 m to each side, Pioneer length, ~1 cm margin
+      # Pioneer 3-AT with the enclosure, base_link in the middle, ~1 cm margin. x forward, y left.
+      # Sides: the enclosure blocks beside the wheels reach y = +-0.3245 (pioneer3at_lidar.xacro). Front: the camera's
+      # front edge at x ~0.30 (top_plate x 0.28 + 0.02). Back: the Pioneer's body, -0.25.
+      footprint: "[[0.31, 0.335], [-0.26, 0.335], [-0.26, -0.335], [0.31, -0.335]]"
       plugins: ["voxel_layer", "social_layer", "inflation_layer"]
       social_layer:  # the people from people_node.py and the social rules: see autonomy/navigation/README.md
         plugin: "social_layer::SocialLayer"
@@ -338,9 +339,10 @@ global_costmap:
       publish_frequency: 5.0   # was 1.0: RViz showed it up to 1 s late. The whole map is sent each time
       global_frame: map
       robot_base_frame: base_link
-      # Pioneer 3-AT body (~0.51 x 0.50 m, base_link in the middle), ~1 cm margin. x forward, y left.
-      # The camera is no longer sticking out the front, so no nose. If something is mounted past the body again, add it here.
-      footprint: "[[0.28, 0.91], [-0.27, 0.91], [-0.27, -0.91], [0.28, -0.91]]"  # enclosure: 0.90 m to each side, Pioneer length, ~1 cm margin
+      # Pioneer 3-AT with the enclosure, base_link in the middle, ~1 cm margin. x forward, y left.
+      # Sides: the enclosure blocks beside the wheels reach y = +-0.3245 (pioneer3at_lidar.xacro). Front: the camera's
+      # front edge at x ~0.30 (top_plate x 0.28 + 0.02). Back: the Pioneer's body, -0.25.
+      footprint: "[[0.31, 0.335], [-0.26, 0.335], [-0.26, -0.335], [0.31, -0.335]]"
       resolution: 0.05
       track_unknown_space: true
       # no obstacle_layer (live lidar) in the global costmap: it places each scan using the robot's estimated position

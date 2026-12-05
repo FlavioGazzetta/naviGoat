@@ -6,6 +6,9 @@ People come from three places, and are all published together on /people, 10 tim
     turning doesn't make standing people look like they walk. A walker is moved forward by how old the image is, so
     the costmaps get where they are now, not where they were when the camera saw them. Someone standing is remembered for remember_for seconds after the camera
     loses them (the robot may only have turned away), someone walking for track_timeout seconds.
+    Out of the camera's view and close to the robot (e.g. beside it while going around them), people are kept longer:
+    out_of_view_standing / out_of_view_walking seconds. Otherwise the path would turn back into someone as soon as
+    they leave the camera's view.
   - RViz's "Publish Point" tool: a click adds a standing person, a click on one removes them.
   - fake_people, a YAML file of made-up people for testing (see ../config/fake_people.yaml): standing people, and
     people walking back and forth between two points.
@@ -116,6 +119,13 @@ class PeopleNode(Node):
         self.camera_frame = self.declare_parameter('camera_frame', 'camera_link').value  # the tracker's x forward, y left
         self.track_timeout = self.declare_parameter('track_timeout', 0.5).value  # s: then a walker we lost is dropped
         self.remember_for = self.declare_parameter('remember_for', 3.0).value  # s: how long standing people are kept
+        # people the camera can't see right now, close to the robot, are kept longer (see where_from_camera). the camera
+        # sees about +-40 deg (Femto Bolt, colour) out to the range the tracker still finds people at
+        self.camera_half_fov = math.radians(self.declare_parameter('camera_half_fov_deg', 40.0).value)
+        self.camera_view_range = self.declare_parameter('camera_view_range', 4.0).value  # m
+        self.out_of_view_distance = self.declare_parameter('out_of_view_distance', 2.5).value  # m from the camera
+        self.out_of_view_standing = self.declare_parameter('out_of_view_standing', 10.0).value  # s
+        self.out_of_view_walking = self.declare_parameter('out_of_view_walking', 2.0).value  # s
         # the speed is a line fitted through the last velocity_window seconds, once there are min_velocity_span of them.
         # shorter = a walker's speed (and the social layer's prediction) shows up sooner, but is noisier. was 1.0 / 0.5
         self.velocity_window = self.declare_parameter('velocity_window', 0.8).value  # s
@@ -258,21 +268,54 @@ class PeopleNode(Node):
             self.clicked[min(self.clicked, default=0) - 1] = (p.x, p.y)
             self.get_logger().info(f'Added a person at ({p.x:.1f}, {p.y:.1f}).')
 
+    def camera_view(self):
+        """TF's latest transform from the map to the camera, to tell who the camera can see. None if TF doesn't have it."""
+        try:
+            return self.tf_buffer.lookup_transform(self.camera_frame, self.map_frame, Time())
+        except TransformException:
+            return None
+
+    def where_from_camera(self, view, x, y):
+        """(in_view, distance): whether the map point (x, y) is where the camera is looking right now, and how far it is
+        from the camera. Without a transform we say "in view", which keeps the normal, short timeouts."""
+        if view is None:
+            return True, 0.0
+        point = PointStamped()
+        point.point.x, point.point.y = float(x), float(y)
+        p = do_transform_point(point, view).point  # x forward and y left of the camera
+        distance = math.hypot(p.x, p.y)
+        in_view = p.x > 0.0 and abs(math.atan2(p.y, p.x)) <= self.camera_half_fov and distance <= self.camera_view_range
+        return in_view, distance
+
     def everyone(self):
         """[(id, x, y, vx, vy)]: the tracked people (forgetting those not seen for too long), then the fake ones.
         Fake people have negative ids."""
         now = self.seconds()
+        view = self.camera_view()
         people = []
         # the people from the tracker. list() makes a copy, because we delete from the dict inside the loop
         for i, track in list(self.tracks.items()):
             vx, vy = track.velocity()
             walking = math.hypot(vx, vy) >= WALKING
             age = now - track.last_seen  # how long since we last saw them
-            # walkers are forgotten quickly (they walk away), standing people slowly (we probably just looked away)
-            if age > (self.track_timeout if walking else self.remember_for):
-                del self.tracks[i]
-            elif age > self.track_timeout:
-                people.append((i, *track.position(), 0.0, 0.0))  # not seen lately: kept where they stood
+            if age > self.track_timeout:
+                # not seen lately. if the camera is looking at where they were (or they're far away), they're probably
+                # gone: walkers are forgotten quickly, standing people after remember_for (the tracker misses people
+                # for a moment now and then). if the camera can't see that spot and they're close, e.g. beside the
+                # robot while it goes round them, they're probably still there: keep them longer
+                in_view, distance = self.where_from_camera(view, *track.position())
+                if in_view or distance > self.out_of_view_distance:
+                    limit = self.track_timeout if walking else self.remember_for
+                else:
+                    limit = self.out_of_view_walking if walking else self.out_of_view_standing
+                if age > limit:
+                    del self.tracks[i]
+                elif walking:
+                    # kept walker: at their last position, still with their speed, so the social layer keeps the
+                    # strip of where they're heading
+                    people.append((i, *track.position(), vx, vy))
+                else:
+                    people.append((i, *track.position(), 0.0, 0.0))  # kept where they stood
             else:
                 # seen just now: where they are and how they walk. a walker is moved forward by how old the image is
                 # (YOLO and the tracker take a few tenths of a second), so the costmaps get where they are now.
