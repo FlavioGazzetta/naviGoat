@@ -34,6 +34,13 @@
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <Sequence name="StopAndWait">
+            <!-- a short, slow back-up first (20 cm at 5 cm/s), so the next try can start from somewhere free. At most
+                 number_of_retries (3) times per goal = 60 cm. Before clearing the costmaps, so its collision check still
+                 has the obstacles. If it can't back up (something behind in the local costmap), it just skips it -->
+            <Fallback name="ShortBackUp">
+              <BackUp backup_dist="0.2" backup_speed="0.05"/>
+              <AlwaysSuccess/>
+            </Fallback>
             <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             <Wait wait_duration="3.0"/>

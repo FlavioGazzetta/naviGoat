@@ -289,7 +289,11 @@ local_costmap:
           data_type: "PointCloud2"
           min_obstacle_height: 0.10   # was 0.05: floor returns 5-16 cm high ~1 m ahead were marked as obstacles
           max_obstacle_height: 1.6
-          expected_update_rate: 2.0   # s allowed between clouds: the Femto cloud has gaps up to ~1.6 s on the Jetson; 0.5 made the costmap "not current" and the controller abort
+          # 0 = no staleness check. With 2.0, every gap in the Femto cloud over 2 s made the whole local costmap "not
+          # current" and the controller abort (`Costmap timed out waiting for update`, 8 aborts in one run). The cloud
+          # came at 0.6 Hz with gaps up to 4.4 s on the busy Jetson (2026-12-05). The lidar (10 Hz, all round) is the
+          # main live sensor; the camera's marks now just update whenever a frame arrives
+          expected_update_rate: 0.0
           marking: True
           clearing: False
           obstacle_min_range: 0.2

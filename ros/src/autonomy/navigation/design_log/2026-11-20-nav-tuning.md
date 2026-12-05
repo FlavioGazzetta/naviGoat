@@ -312,6 +312,43 @@ them. This costs more CPU on the Jetson, so watch it.
   corner (55 deg) kept at 45 and dropped at 65; beside and in front always kept. The node with the launch's remaps
   read `/unilidar/cloud/deskewed` and published `/unilidar/cloud_nav`.
 
+### N. The camera no longer freezes the local costmap: changed, not tested yet (2026-12-05)
+
+- **Problem**: the robot still got stuck very easily. One run (lidar + camera + social nav, mapping): 5 goals, 1
+  succeeded, 4 failed. The controller log: 8 x `Costmap timed out waiting for update`, 10 x `collision ahead!`, and
+  344 x `The /camera/depth/points observation buffer has not been updated for N s, and it should be updated every
+  2.00 seconds`. The Femto cloud came at 0.6 Hz, with gaps up to 4.4 s (4 gaps over 2 s in 20 s): the camera driver
+  used ~90-110% of a core on a full Jetson. Each gap over 2 s made the local costmap "not current" and the
+  controller stop. Most failures were this, not obstacles.
+- **Not the cause**: the blue inflation (RPP only stops for lethal cells under a polygon footprint, and only slows
+  down near obstacles), and reversing (`allow_reversing: false`, no BackUp in our trees).
+- **Change** (`config/nav2_params.yaml`):
+  - depth camera source: `expected_update_rate` 2.0 -> 0.0 (no staleness check). The lidar, at 10 Hz all round, is
+    the main live sensor; the camera's marks just update whenever a frame comes.
+- **Cost**: if the camera stops completely, its marks in front stay as they were last seen (low obstacles that
+  appear later aren't added) until it comes back. The lidar still sees everything above ~0.66 m.
+- **Next**: a lighter Femto cloud (lower resolution or frame rate) would make the camera useful again at this load.
+
+### O. A short back-up when stuck: changed, tested in simulation (2026-12-05)
+
+- **Problem**: the robot never reversed, even where a little reversing was clearly the better choice. RPP has
+  `allow_reversing: false` (it never drives backwards along a path), and A took BackUp out of the recoveries, so when
+  stuck it only cleared the costmaps, waited and retried.
+- **Change** (all three trees in `behavior_trees/`): the recovery now starts with a short, slow `BackUp`
+  (`backup_dist` 0.2 m, `backup_speed` 0.05 m/s, so the person holding the handle can follow), then clears the
+  costmaps, waits 3 s and retries. It's before the clearing, so its collision check still has the obstacles. It's
+  wrapped in a `Fallback` with `AlwaysSuccess`: if the back-up is blocked, it's skipped instead of failing the goal.
+  RPP still doesn't reverse in normal driving.
+- **Bounded**: only as a recovery, a fixed 20 cm each time, at most `number_of_retries` (3) per goal, so at most
+  ~60 cm per goal; then the goal fails and the robot stays stopped as before.
+- **Known limit**: the back-up's collision check uses the local costmap, which doesn't see the wedge behind the robot
+  (M, the handle filter), so it won't notice something right behind it. Hence short and slow.
+- **Simulation check** (laptop, indoor world, goal inside the box so planning fails): 3 back-ups of 4.4 s each at
+  0.05 m/s, 0.62 m in total, then the goal aborted after 40 s and the robot stayed stopped. Nav2 loaded the trees
+  without errors.
+- **Side effect**: a goal that can never be reached (e.g. inside an obstacle) now costs up to ~60 cm of reversing
+  before it fails.
+
 ## Ideas not tried yet
 
 ### MPPI on the real robot again
@@ -527,6 +564,9 @@ body is visible, and the camera only sees in front. A test person clicked in RVi
 - L: set `out_of_view_distance:=0.0` on people_node: nobody counts as close, so the old timeouts apply everywhere.
 - M: `nav_rear_filter_deg:=0` at launch (keeps everything), or point the local costmap's `lidar` source back to
   `/unilidar/cloud/deskewed`.
+- N: depth camera `expected_update_rate` back to 2.0.
+- O: remove the `ShortBackUp` `Fallback` from the three trees (and put the "without the Spin and BackUp recoveries"
+  header back).
 - H: back to E (everything position-only): set `goal_behavior_tree:=''` on places_node and make the default trees use
   `general_goal_checker`. Back to before E: `goal_checker_plugins: ["precise_goal_checker"]` and drop
   `goal_checker_id` from the trees.
