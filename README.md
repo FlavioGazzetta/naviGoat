@@ -83,7 +83,7 @@ Useful arguments:
 | --- | --- | --- |
 | `mode` | `mapping` | `localisation` to navigate on a finished map |
 | `pioneer_port`, `lidar_port` | `/dev/pioneer`, `/dev/unilidar` | swap them (`pioneer_port:=/dev/unilidar lidar_port:=/dev/pioneer`) if the base or lidar don't connect because the container's USB numbers are swapped (see the [SLAM README](ros/src/autonomy/slam/README.md)) |
-| `filter` | `object` | `object` keeps moving people out of the map. The Nav2 costmaps still see them |
+| `filter` | `rear` | `rear` excludes the rear 90° of LiDAR returns from RTAB-Map. Nav2 still uses the full live cloud. Use `deskew` for full LiDAR coverage in the map or `object` for moving-object filtering |
 | `enable_motors` | `true` | `false` to leave the motors off |
 | `rviz` | `false` | RTAB-Map's RViz on the Jetson. Heavy, so better run RViz on the laptop |
 

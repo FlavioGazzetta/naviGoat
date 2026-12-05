@@ -25,11 +25,13 @@ def generate_launch_description():
                               description='RTAB-Map database path, defaults to a new file in /workspace/map'),
         DeclareLaunchArgument('use_depth_camera', default_value='true', choices=['true', 'false'],
                               description='use Femto RGB-D input for SLAM and local costmap obstacles'),
+        DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none']),
         OpaqueFunction(function=create_default_map_directory, args=[default_database_path]),
         # navigation already starts bringup's base driver
         include_package_launch('navigation_nodes', 'navigation_robot.launch.py', launch_arguments={
             'database_path': LaunchConfiguration('database_path'),
             'use_depth_camera': LaunchConfiguration('use_depth_camera'),
+            'filter': LaunchConfiguration('filter'),
         }.items()),
         include_package_launch('handle_nodes', 'handle_launch.py'),
         include_package_launch('wristband_nodes', 'wristband_launch.py'),

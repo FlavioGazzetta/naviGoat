@@ -16,7 +16,10 @@ def generate_launch_description():
     camera_launch = os.path.normpath(os.path.join(slam_dir, '..', '..', 'hardware', 'camera', 'launch', 'camera.launch.py'))
     subscribe_scan_cloud = LaunchConfiguration('subscribe_scan_cloud')
     use_rgbd = LaunchConfiguration('use_rgbd')
+    cloud_filter = LaunchConfiguration('filter')
     use_lidar_scan = ["'", subscribe_scan_cloud, "'.lower() in ('true', '1')"]
+    use_rear_filter = PythonExpression(use_lidar_scan + [" and '", cloud_filter, "' == 'rear'"])
+    deskew_parameters = {'fixed_frame_id': 'odom', 'wait_for_transform': 0.2}  # allow for 10 Hz odom TF
     use_femto_imu = ["'", use_rgbd, "'.lower() in ('true', '1') and not (", *use_lidar_scan, ")"]
     femto_imu_topic = '/camera/imu/data'
     robot_description = ParameterValue(Command([FindExecutable(name='xacro'), ' ', robot_xacro,
@@ -39,7 +42,7 @@ def generate_launch_description():
         DeclareLaunchArgument('start_lidar', default_value=subscribe_scan_cloud),
         DeclareLaunchArgument('start_camera', default_value='false'),
         DeclareLaunchArgument('use_rgbd', default_value='false'),
-        DeclareLaunchArgument('filter', default_value='deskew', choices=['object', 'deskew', 'none']),
+        DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none']),
         DeclareLaunchArgument('rviz', default_value='true'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('p2os_bringup'), 'launch', 'p2os_driver_launch.py'])),
@@ -91,9 +94,24 @@ def generate_launch_description():
             package='rtabmap_util',
             executable='lidar_deskewing',
             name='lidar_deskewing',
-            parameters=[{'fixed_frame_id': 'odom', 'wait_for_transform': 0.2}],  # the base's odom TF is only 10 Hz; the 0.01 s default made every scan fail
+            parameters=[deskew_parameters],
             remappings=[('input_cloud', '/unilidar/cloud')],
-            condition=IfCondition(PythonExpression(use_lidar_scan + [" and '", LaunchConfiguration('filter'), "' != 'none'"])),
+            condition=IfCondition(PythonExpression(use_lidar_scan + [" and '", cloud_filter, "' != 'none'"])),
+            output='screen',
+        ),
+        ExecuteProcess(
+            cmd=['python3', os.path.join(slam_dir, 'rear_cloud_filter.py')],
+            condition=IfCondition(use_rear_filter),
+            output='screen',
+        ),
+        Node(
+            package='rtabmap_util',
+            executable='lidar_deskewing',
+            name='lidar_deskewing_mapping',
+            namespace='mapping',
+            parameters=[deskew_parameters],
+            remappings=[('input_cloud', '/unilidar/cloud_rear_filtered'), ('/unilidar/cloud_rear_filtered/deskewed', '/unilidar/cloud_mapping')],
+            condition=IfCondition(use_rear_filter),
             output='screen',
         ),
         ExecuteProcess( # filtering out dynamic objects from the point cloud such as moving people
@@ -105,7 +123,7 @@ def generate_launch_description():
                 '--fixed-frame', 'odom',
                 '--range-window', '3',
             ],
-            condition=IfCondition(PythonExpression(use_lidar_scan + [" and '", LaunchConfiguration('filter'), "' == 'object'"])),
+            condition=IfCondition(PythonExpression(use_lidar_scan + [" and '", cloud_filter, "' == 'object'"])),
             output='screen',
         ),
         IncludeLaunchDescription(
@@ -114,7 +132,7 @@ def generate_launch_description():
                 'database_path': LaunchConfiguration('database_path'),
                 'config_file': os.path.join(slam_dir, 'config', 'rtabmap_hardware.yaml'),
                 'odom_frame_id': LaunchConfiguration('odom_frame_id'),
-                'scan_cloud_topic': PythonExpression(["'/unilidar/cloud_static' if '", LaunchConfiguration('filter'), "' == 'object' else '/unilidar/cloud/deskewed' if '", LaunchConfiguration('filter'), "' == 'deskew' else '/unilidar/cloud'"]),
+                'scan_cloud_topic': PythonExpression(["{'rear': '/unilidar/cloud_mapping', 'object': '/unilidar/cloud_static', 'deskew': '/unilidar/cloud/deskewed', 'none': '/unilidar/cloud'}['", cloud_filter, "']"]),
                 'imu_topic': PythonExpression(["'/unilidar/imu' if ", *use_lidar_scan, f" else '{femto_imu_topic}' if ", *use_femto_imu, " else ''"]),
                 'use_rgbd': use_rgbd,
                 'subscribe_scan_cloud': subscribe_scan_cloud,
