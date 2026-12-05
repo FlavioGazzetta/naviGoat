@@ -133,7 +133,10 @@ controller_server:
       use_regulated_linear_velocity_scaling: true       # slow down in tight turns
       regulated_linear_scaling_min_radius: 0.9
       regulated_linear_scaling_min_speed: 0.1
-      use_cost_regulated_linear_velocity_scaling: true  # slow down near obstacles
+      # off (was true): it braked almost to a stop whenever it got near blue (inflation), then the next replan sent it
+      # another way. Blue is only cost, not an obstacle: drive through it at normal speed. It still stops for lethal
+      # cells (use_collision_detection) and still slows in tight turns and near the goal
+      use_cost_regulated_linear_velocity_scaling: false
       cost_scaling_dist: 0.2               # was 0.3: only slow down when really close, so it doesn't crawl past walls
       cost_scaling_gain: 1.0
       inflation_cost_scaling_factor: 5.0    # same as the costmaps' inflation cost_scaling_factor
@@ -439,7 +442,10 @@ planner_server:
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       max_planning_time: 2.0
-      cost_travel_multiplier: 2.0
+      # 0.5 (was 2.0): how much a cell's cost counts against the path's length. At 2.0 paths wound through the
+      # lowest-cost valleys between the inflation around corners, turning a lot where a nearly straight line was
+      # possible. Lower = shorter, straighter paths that still keep off walls (0 would hug them)
+      cost_travel_multiplier: 0.5
       use_final_approach_orientation: false
       smoother:
         max_iterations: 1000

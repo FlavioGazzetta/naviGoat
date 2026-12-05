@@ -349,6 +349,24 @@ them. This costs more CPU on the Jetson, so watch it.
 - **Side effect**: a goal that can never be reached (e.g. inside an obstacle) now costs up to ~60 cm of reversing
   before it fails.
 
+### P. Shorter paths, and no braking in blue: changed, not tested yet (2026-12-05)
+
+- **Problem 1**: paths made little sense: the robot turned a lot where a nearly straight line was possible. The
+  inflation rounds the cost off around every corner, and Smac 2D's `cost_travel_multiplier` (2.0) made a cell's cost
+  count so much against the path length that the cheapest path wound through the low-cost valleys between them.
+- **Problem 2**: the robot drove up to a blue (inflation) area, nearly stopped, and then went another way. RPP's
+  cost-regulated speed (`use_cost_regulated_linear_velocity_scaling`) braked it close to obstacles' inflation, and
+  the next replan (2 Hz) then sent it elsewhere.
+- **Change** (`config/nav2_params.yaml`):
+  - Smac 2D `cost_travel_multiplier` 2.0 -> 0.5: length counts much more, paths still keep off walls (0 would hug
+    them).
+  - RPP `use_cost_regulated_linear_velocity_scaling` true -> false: no braking in blue. Still stops for lethal cells
+    (`use_collision_detection`), still slows in tight turns (`use_regulated_linear_velocity_scaling`) and over the
+    last 0.6 m to the goal.
+- **Cost**: paths pass closer to furniture and walls (through light blue), and the robot keeps its speed there. The
+  person behind is a bit closer to obstacles at corners.
+- **If paths are still wiggly**: lower it further (0.2-0.3); if the robot now cuts corners too tightly, 1.0.
+
 ## Ideas not tried yet
 
 ### MPPI on the real robot again
@@ -567,6 +585,7 @@ body is visible, and the camera only sees in front. A test person clicked in RVi
 - N: depth camera `expected_update_rate` back to 2.0.
 - O: remove the `ShortBackUp` `Fallback` from the three trees (and put the "without the Spin and BackUp recoveries"
   header back).
+- P: `cost_travel_multiplier` back to 2.0, `use_cost_regulated_linear_velocity_scaling` back to true.
 - H: back to E (everything position-only): set `goal_behavior_tree:=''` on places_node and make the default trees use
   `general_goal_checker`. Back to before E: `goal_checker_plugins: ["precise_goal_checker"]` and drop
   `goal_checker_id` from the trees.
