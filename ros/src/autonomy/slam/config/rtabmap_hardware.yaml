@@ -22,3 +22,4 @@ rtabmap:
     Grid/RayTracing: 'true'
     Grid/NoiseFilteringRadius: '0.0'  # off: one L1 scan is only ~2k points, so the filter deleted most far-away obstacles
     Grid/NoiseFilteringMinNeighbors: '3'
+    GridGlobal/ProbHit: '0.75'
