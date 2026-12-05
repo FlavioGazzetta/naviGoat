@@ -10,7 +10,8 @@ Status tags: **changed, not tested yet** / **tested offline only** / **idea, not
   as the controller. The MPPI settings are still in the file as `FollowPathMPPI`, but they aren't loaded.
 - **Sim** (`config/nav2_sim_params.yaml`): Smac Hybrid-A* planner (Dubins, 0.4 m turning radius) with MPPI (DiffDrive).
 - **Footprint** is a polygon, not a circle: 0.52 x 0.52 m on the real robot, 0.60 x 0.52 m in sim. `robot_radius` is
-  ignored when a footprint is set.
+  ignored when a footprint is set. Since 2026-12-05 (J) the real robot's footprint is 0.57 x 0.67 m, for the enclosure
+  and the camera.
 - **MPPI** uses `CostCritic`, not `ObstaclesCritic`, so there is no `collision_margin_distance`. The clearance comes
   from the inflation layer.
 - **Collision monitor**: its polygon is `FootprintApproach`, the robot's footprint projected 1.2 s ahead along the
@@ -36,6 +37,18 @@ Status tags: **changed, not tested yet** / **tested offline only** / **idea, not
      cloud is ~6 MB per frame;
    - RPP stops for noise in the local costmap (`detected collision ahead`), e.g. floor points above
      `min_obstacle_height` 0.05 m because the camera pose is a guess.
+
+   Confirmed from the logs on 2026-11-19 (camera only, localisation on `irl_indoorsdf.db`): two goals failed, for
+   two different reasons.
+   - Goal 1: `controller_server`: `Costmap timed out waiting for update`, 0.3 s after receiving the path. The
+     `/camera/depth/points` cloud averaged 2.2 Hz but with gaps of up to 1.57 s, so the 0.5 s `expected_update_rate`
+     kept the local costmap "not current". `expected_update_rate` was set to 2.0 s that day; the change was later lost
+     and is back in J.
+   - Goal 2: `planner_server`: `"Start occupied"`. The saved map had 7 occupied cells within 0.3 m of the robot's start
+     (0, 0), so after inflation the robot's own cell was 99 (inscribed). Driving the robot off that spot, or mapping
+     again with nothing near the robot at the start, is the way round it.
+7. The local costmap keeps marking obstacles that aren't there and blocks the robot (2026-12-05). Measured causes and
+   the fix are in J.
 
 ## Attempts
 
@@ -204,49 +217,98 @@ them. This costs more CPU on the Jetson, so watch it.
 
 ### J. Enclosure footprint, and false obstacles in the local costmap: changed, not tested yet (2026-12-05)
 
-- **Problem 1, the enclosure**: the robot now has an enclosure reaching 0.90 m to each side of the centre (1.80 m
-  wide), about the Pioneer's length. The footprint was still the bare Pioneer (0.52 x 0.52 m), so Nav2 let the sides
+- **Problem 1, the enclosure**: the robot now has enclosure blocks beside the wheels, 9 cm wide, reaching
+  y = +-0.3245 m (Max's `pioneer3at_lidar.xacro`, commit b1e1de2), and the camera now sits further forward, its front
+  edge at x ~0.30 m. The footprint was still the bare Pioneer (0.52 x 0.52 m), so Nav2 let the sides and the camera
   hit things.
 - **Problem 2, false obstacles**: the local costmap kept marking obstacles that weren't there and blocked the robot
   (worked around with `local_obstacles:=false`). Measured on the robot with the lidar:
   - every scan had 7-37 points within 0.45 m of the centre, almost all behind it, 0.55-0.8 m high: the handle, the
-    person holding it, or the enclosure. With `obstacle_min_range` 0 and `mark_threshold` 0, each one was marked, so
-    the robot sat in obstacles at its back edge and couldn't turn on the spot.
+    person holding it, or the enclosure. With `obstacle_min_range` 0 and `mark_threshold` 0, each one was marked.
   - the camera marked a band of returns 5-16 cm high about 1 m ahead: floor or a real low object, not separable from
     the data. `min_obstacle_height` was 0.05 m.
   - the camera's `expected_update_rate` was back at 0.5 s (the earlier 2.0 had been lost), so in camera mode the
     costmap went "not current" and the controller aborted (`Costmap timed out waiting for update`).
 - **Change**:
-  - `footprint` in both costmaps: `[[0.28, 0.91], [-0.27, 0.91], [-0.27, -0.91], [0.28, -0.91]]` (the enclosure plus
-    ~1 cm). The voxel layer clears everything inside the footprint (`footprint_clearing_enabled`, on by default), so
-    returns from the robot's own body and enclosure stop being obstacles.
+  - `footprint` in both costmaps: `[[0.31, 0.335], [-0.26, 0.335], [-0.26, -0.335], [0.31, -0.335]]`: the enclosure
+    blocks (+-0.3245), the camera at the front (~0.30) and the Pioneer's back (-0.25), plus ~1 cm. The voxel layer
+    clears everything inside the footprint (`footprint_clearing_enabled`, on by default), so returns from the robot's
+    own body stop being obstacles.
   - Depth camera source: `min_obstacle_height` 0.05 -> 0.10 m, `expected_update_rate` 0.5 -> 2.0 s.
-  - `pioneer3at_lidar.xacro`: an `enclosure` link, a 0.54 x 1.80 m slab on the top plate, so RViz shows it. Visual
-    only.
+- **Mistake on the way**: the enclosure's size was first misunderstood as 90 cm to each side (it's 9 cm), and the
+  footprint was set to 1.82 x 0.55 m for one test run. In that run the controller logged
+  `RegulatedPurePursuitController detected collision ahead!` 80 times and aborted 10 goals with
+  `Controller patience exceeded`: RPP checks the whole footprint along the path, Smac 2D only plans for the robot's
+  centre, so with 0.9 m "wings" almost every path looked blocked. The local costmap window had also been widened to
+  4 m for it (K), which put the controller loop down to 5-9 Hz instead of 20. Both were put back the same day.
 - **To watch**:
-  - Smac 2D only checks the robot's centre against the costmap, not the footprint. With a footprint this far from
-    round (0.27 m to the front and back, 0.91 m to the sides), it can plan paths where a side passes through a wall.
-    RPP checks the whole footprint (`use_collision_detection`) and stops before a collision, so the robot stops
-    instead of crashing. If that happens often: a circular footprint (`robot_radius` 0.92) in the global costmap
-    only, or a planner that checks the footprint (Smac Hybrid-A* or Lattice).
-  - Turning on the spot now sweeps a 0.95 m circle: someone standing beside or behind the robot inside it blocks the
-    turn.
-  - At 1.80 m wide, the robot no longer fits through ordinary doors or narrow corridors.
+  - Smac 2D only checks the robot's centre, not the footprint. The footprint is close to square now (0.26-0.31 m to
+    the front and back, 0.335 m to the sides), so this matters much less than with the 1.82 m mistake.
   - Returns behind the robot but outside the footprint (the person holding the handle) are still obstacles.
+  - Max's URDF change also reset the camera's pose to `0.28 0 0.18`, level, without the floor-fit tilt from F
+    (4.6 deg down, -1.7 deg roll). If the camera is still tilted on the robot, the floor will show up as obstacles
+    again further ahead: redo the floor fit from F.
 
 ### K. Faster costmaps and replanning, wider local costmap: changed, not tested yet (2026-12-05)
 
 - **Problem**: RViz showed the global costmap once a second and the local one twice a second, while the planner only
-  replanned once a second, so people and new obstacles reached the path late. With the 1.80 m enclosure (J), the 3 x 3 m
-  local costmap only saw 0.6 m past the robot's sides.
+  replanned once a second, so people and new obstacles reached the path late.
 - **Change** (`config/nav2_params.yaml`, `behavior_trees/`):
-  - local costmap: `width`/`height` 3 -> 4 m, `publish_frequency` 2 -> 5 Hz (it already updated at 5 Hz).
+  - local costmap: `publish_frequency` 2 -> 5 Hz (it already updated at 5 Hz). (`width`/`height` were briefly 4 m
+    for the 1.82 m footprint mistake in J; back to 3 m.)
   - global costmap: `update_frequency` 3 -> 5 Hz, `publish_frequency` 1 -> 5 Hz. Both costmaps send the whole map on
     each publish (`always_send_full_costmap`), so this is more traffic to RViz over the cable.
   - replanning: the `RateController` in `navigate_to_pose_no_spin.xml` and `navigate_to_pose_position_only.xml`
     1.0 -> 2.0 Hz. (`navigate_through_poses_no_spin.xml` stays at 0.333 Hz.)
 - **To watch**: CPU of `planner_server` and `controller_server` on the Jetson. If it's too much, the publish rates only
   matter for RViz and can go back down without changing how the robot drives.
+
+### L. People kept while out of the camera's view: changed, tested offline only (2026-12-05)
+
+- **Problem**: going around someone, the path turned back into them as soon as they were beside the robot. With RPP,
+  only the planner steers, on the global costmap, and people only get there through `/people`. The camera sees
+  ~+-40 deg in front, so once the robot starts going around someone they leave its view, and `people_node` dropped
+  them after 0.5 s (walking, `track_timeout`) or 3 s (standing, `remember_for`). The next replan then went straight
+  through them. The local costmap can't fix that: with RPP it can only make the robot stop, not steer around.
+- **Change** (`navigation_nodes/people_node.py`): someone not seen lately is only forgotten on the usual timeouts if
+  the camera is looking at where they were (then they've probably gone) or they're far away. If that spot is out of
+  the camera's view and within `out_of_view_distance` (2.5 m) of the camera, they're kept for
+  `out_of_view_standing` (10 s) or `out_of_view_walking` (2 s; a walker's position gets unreliable fast, so they're
+  kept at their last position with their speed). The camera's view is `camera_half_fov_deg` (40) and
+  `camera_view_range` (4 m). Without TF, the old timeouts apply. All of these are parameters.
+- **Why not "never forget"**: in a crowd, people in front are still dropped as soon as the camera sees they've gone,
+  and only the few beside or just behind the robot are kept, for seconds. They can't build up into walls.
+- **Cost**: if someone beside the robot walks off while out of view, the robot keeps avoiding the empty spot for a
+  few seconds.
+- **Offline check**: camera at the map origin facing +x, eight cases: standing 5 s in front -> dropped; standing 5 s
+  1.5 m to the side -> kept; standing 5 s 5 m to the side -> dropped; standing 12 s to the side -> dropped; walking
+  1.5 s to the side -> kept; walking 1.5 s in front -> dropped; walking 2.5 s to the side -> dropped; standing 2 s in
+  front (tracker dropout) -> kept. All as intended.
+
+### M. Local costmap ignores the handle behind the robot: changed, tested offline only (2026-12-05)
+
+- **Problem**: with the correct footprint (J), the robot still wouldn't start on short, clear paths (a gentle curve
+  in front of it). Every goal: `RegulatedPurePursuitController detected collision ahead!`, then `Controller patience
+  exceeded`. The local costmap had 110 lethal cells within 0.8 m of the robot, all from the sensors (nobody on
+  `/people`). The closest sat right against the back edge of the footprint, 0.29-0.39 m behind the centre and at the
+  back-left corner, 0.75-1.05 m high: the handle and the hand on it, seen by the lidar in every scan. Footprint
+  clearing only erases marks inside the footprint, and the handle sticks out behind it. On a curve the robot turns,
+  its back corners swing through those cells, and RPP refuses to move.
+- **Not the cause**: the blue/purple inflation. RPP only stops for lethal cells under the footprint; near obstacles it
+  only slows down (`use_cost_regulated_linear_velocity_scaling`), never below `regulated_linear_scaling_min_speed`
+  0.1 m/s.
+- **Change**:
+  - `navigation_robot.launch.py` runs a second copy of the map's rear filter (`slam/rear_cloud_filter.py`, from
+    `filter:=rear`), `rear_cloud_filter_nav`: the deskewed cloud without the wedge straight behind the robot, on
+    `/unilidar/cloud_nav`. The local costmap's `lidar` source reads it. `lidar_clearing` still uses the full cloud.
+  - `rear_cloud_filter.py` takes the wedge as a parameter, `rear_half_angle_deg` (default 45, the map's rear 90 deg as
+    before). Navigation uses `nav_rear_filter_deg:=65` by default: the marks sat up to ~60 deg off straight back. `0`
+    turns it off.
+- **Cost**: the local costmap no longer sees lidar returns in that wedge behind the robot. The robot never reverses,
+  and that's where the handle and the person holding it are. The camera only looks forward anyway.
+- **Offline check**: points straight behind and 30 deg behind-right dropped at 45 and 65 deg; a point at the back-left
+  corner (55 deg) kept at 45 and dropped at 65; beside and in front always kept. The node with the launch's remaps
+  read `/unilidar/cloud/deskewed` and published `/unilidar/cloud_nav`.
 
 ## Ideas not tried yet
 
@@ -306,6 +368,18 @@ costmap along the line between them read 99-100 (inscribed/lethal) the whole way
 people themselves and the 220 strip had nothing to add. The group rule works; it only shows as its own band for
 people ~1.2-2.2 m apart. The tracker was down to ~1.3 messages/s then (~6/s earlier), probably because YOLO is shared
 with Pete's object search or the GPU was busy. That alone makes people lag in the costmaps.
+
+Third live check (2026-11-19, two people standing in front of the robot, 15 s, `social:=true`, camera only):
+- Tracker at 8 messages/s, but it saw **0 people in 38%** of them, 1 in 28%, and 2 only in 33%.
+- **7 different track ids** for the two people in 15 s: the tracker kept losing them and starting new tracks.
+- `/people` had 2 entries half the time, and 3 in 13% (an old remembered copy plus the new id).
+- The distance between the two people on the map jumped between 0.62 and 3.68 m, so they were less than 2.2 m apart
+  only some of the time.
+- So the strip can only flicker, and the global costmap was then shown in RViz once a second (raised to 5 in K), so it
+  was mostly missed. The causes are in the tracker (dropouts, id switches, position noise), not the layer.
+- Also: the person within 0.6 m of the robot (`ignore_radius`) never counts, so someone standing next to the robot
+  can't form a group with a friend. That's intended (the person holding the handle).
+- For the demo: a test person clicked with RViz's Publish Point never flickers.
 
 ## Trials
 
@@ -367,6 +441,56 @@ and `FollowPathMPPI` in `config/nav2_params.yaml`.
 
 To read the CPU: open `htop`, filter on `controller_server`, and note a rough average while the robot drives.
 
+## Measurements and setup issues on the robot (2026-11-19 to 2026-12-05)
+
+**Compute** (2026-11-19, camera-only navigation, no social nav, MAXN_SUPER, 6 cores at 1.73 GHz):
+- About 50% CPU in total (3 of 6 cores), 2.8 of 7.5 GB RAM, GPU idle, ~55 °C.
+- Per process (% of one core): Femto camera driver 108, `controller_server` 43, RTAB-Map 36 (100 earlier, while
+  mapping), depth registration 27, `rgbd_sync` 12, our three nodes ~11 each, the rest small.
+- The camera chain (driver + registration + sync) takes ~1.5 cores and is the largest cost. Its point cloud comes in
+  bursts (2.2 Hz average, gaps up to 1.6 s), which is what made the local costmap go stale (problem 6).
+- Social nav (YOLO + tracker on the GPU) wasn't measured. The Jetson's CPU and GPU share the same 7.5 GB. To get the
+  peak since a container started: `cat /sys/fs/cgroup/system.slice/docker-<id>.scope/memory.peak`; for a run,
+  `sudo tegrastats --interval 1000 --logfile ~/tegrastats.log`.
+
+**Wristband stayed at `[0, 0]`** (2026-11-19, before I): the robot was standing still (feedback only while moving
+then) and the camera saw nobody. People closer than ~1 m are rarely detected: they fill the image or only part of the
+body is visible, and the camera only sees in front. A test person clicked in RViz is the reliable way to test it.
+
+**Lidar**:
+- 2026-11-19: no data at all (0 bytes on the serial port, `Serial port timeout!`) although the lidar spun with green
+  lights. Cause: the resoldered data wires, first TX/RX swapped, then TX and RX shorted together on the lidar side.
+- 2026-12-05: the lidar now runs through an FTDI cable (`usb-FTDI_TTL-234X-3V3_FT4IZOFC-if00-port0`). The launch still
+  looks for the old CP2104 adapter by name, so the lidar only works with
+  `lidar_port:=/dev/serial/by-id/usb-FTDI_TTL-234X-3V3_FT4IZOFC-if00-port0`. Open: update `LIDAR_BY_ID` in
+  `navigation_robot.launch.py` and the ports table in the SLAM README.
+- 2026-12-05: the lidar through the FTDI cable came in at only **1.7 clouds/s** (instead of ~10) and its IMU topic
+  was missing, so RViz and the local costmap looked slow. Cause: the FTDI adapter's `latency_timer` was the default
+  16 ms, which breaks the 2 Mbaud stream into late bursts and loses packets. Set to 1 ms
+  (`/sys/bus/usb-serial/devices/ttyUSB0/latency_timer`): **9.6 clouds/s** (gaps at most 0.12 s), IMU at 245 Hz,
+  deskewed cloud at 10 Hz. The setting resets when the cable is unplugged; a udev rule on the Jetson makes it
+  permanent: `ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"` in
+  `/etc/udev/rules.d/99-ftdi-low-latency.rules`.
+- Same day, with the lidar fixed: the costmaps still ran below their 5 Hz (local 3.6 Hz, global 2.9 Hz), because the
+  Jetson was full (load ~6 on 6 cores): RTAB-Map mapping with lidar + camera ~110% of a core, the camera driver ~110%,
+  people detection ~55%.
+- With the lidar on but not sending (wrong port), RTAB-Map gets nothing at all, even with the camera working
+  (`Did not receive data since 5 seconds!`): it waits for both. Use `use_lidar:=false` when the lidar is off.
+
+**Setup mistakes that looked like navigation bugs**:
+- The Jetson has no working clock battery: after a reboot it starts at 1 January 1970. Laptop RViz then drops all its
+  messages as too old and looks empty. Set it from the laptop before starting:
+  `ssh -t navigoat@192.168.55.1 "sudo date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'"`.
+- The container must be started from `~/naviGoat`. Started from `~`, `/workspace` is the home folder and the README's
+  paths don't exist; `navigation.launch.py` (our three nodes only) then got started instead of
+  `navigation_robot.launch.py`, so there was no base, camera, map or robot model.
+- The camera needs the container with `--privileged -v /dev:/dev`. With only `--device /dev/video0`, the Femto driver
+  fails with `Failed to create usb pal!` / `libusb_init failed`.
+- Laptop RViz must be started after `source install/setup.bash`, or it can't find the robot's meshes and shows no
+  robot.
+- `ros2 topic echo` without the message type often fails on the busy Jetson with `Could not determine the type`. The
+  README's commands now give the type.
+
 ## Earlier attempts (from git history, config comments and sim tests)
 
 | date | change | why / result |
@@ -395,9 +519,12 @@ To read the CPU: open `htop`, filter on `controller_server`, and note a rough av
   out of `navigation_robot.launch.py`.
 - I: `warn_distance` back to 1.2 and `only_when_moving` back to True in `feedback_node.py` (or set them as parameters).
 - J: footprint back to `[[0.26, 0.26], [-0.26, 0.26], [-0.26, -0.26], [0.26, -0.26]]` in both costmaps, the depth
-  camera's `min_obstacle_height` back to 0.05, and remove the `enclosure` link and joint from `pioneer3at_lidar.xacro`.
-- K: local `width`/`height` back to 3 and `publish_frequency` to 2.0; global `update_frequency` back to 3.0 and
+  camera's `min_obstacle_height` back to 0.05.
+- K: local `publish_frequency` back to 2.0; global `update_frequency` back to 3.0 and
   `publish_frequency` to 1.0; `RateController hz` back to 1.0 in the two navigate_to_pose trees.
+- L: set `out_of_view_distance:=0.0` on people_node: nobody counts as close, so the old timeouts apply everywhere.
+- M: `nav_rear_filter_deg:=0` at launch (keeps everything), or point the local costmap's `lidar` source back to
+  `/unilidar/cloud/deskewed`.
 - H: back to E (everything position-only): set `goal_behavior_tree:=''` on places_node and make the default trees use
   `general_goal_checker`. Back to before E: `goal_checker_plugins: ["precise_goal_checker"]` and drop
   `goal_checker_id` from the trees.
