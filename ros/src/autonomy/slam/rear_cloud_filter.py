@@ -1,3 +1,4 @@
+import math
 from array import array
 
 import numpy as np
@@ -9,7 +10,7 @@ from sensor_msgs.msg import PointCloud2, PointField
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
-def filter_rear_sector(cloud, rotation):
+def filter_rear_sector(cloud, rotation, half_angle_deg=45.0):
     if not cloud.width or not cloud.height:
         return cloud
 
@@ -28,7 +29,8 @@ def filter_rear_sector(cloud, rotation):
     qx, qy, qz, qw = rotation.x, rotation.y, rotation.z, rotation.w
     forward = (1 - 2 * (qy * qy + qz * qz)) * x + 2 * (qx * qy - qz * qw) * y + 2 * (qx * qz + qy * qw) * z
     left = 2 * (qx * qy + qz * qw) * x + (1 - 2 * (qx * qx + qz * qz)) * y + 2 * (qy * qz - qx * qw) * z
-    keep = ~((forward < 0) & (np.abs(left) <= -forward))
+    # drop the wedge straight behind: half_angle_deg either side of directly back (45 = the rear 90 degrees)
+    keep = ~((forward < 0) & (np.abs(left) <= -forward * math.tan(math.radians(half_angle_deg))))
 
     # compact whole point records to preserve intensity, timing and padding
     records = np.ndarray(shape, dtype=f'V{cloud.point_step}', buffer=cloud.data, strides=strides)
@@ -54,6 +56,8 @@ class RearCloudFilter(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.publisher = self.create_publisher(PointCloud2, '/unilidar/cloud_rear_filtered', 1)
         self.subscription = self.create_subscription(PointCloud2, '/unilidar/cloud', self.on_cloud, qos_profile_sensor_data)
+        # how wide the dropped wedge is, either side of straight back. 45 = the rear 90 degrees. Must be under 90
+        self.half_angle_deg = min(float(self.declare_parameter('rear_half_angle_deg', 45.0).value), 89.0)
 
     def on_cloud(self, cloud):
         try:
@@ -62,7 +66,7 @@ class RearCloudFilter(Node):
             self.get_logger().warning(f'Waiting for LiDAR mount transform: {error}', throttle_duration_sec=5.0)
             return
 
-        filtered = filter_rear_sector(cloud, mount.transform.rotation)
+        filtered = filter_rear_sector(cloud, mount.transform.rotation, self.half_angle_deg)
         if filtered.width and filtered.height:
             self.publisher.publish(filtered)
 

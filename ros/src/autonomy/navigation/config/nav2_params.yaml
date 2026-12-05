@@ -317,8 +317,10 @@ local_costmap:
           raytrace_min_range: 0.0
         lidar:
           # live cloud, so moving obstacles show up and get cleared. Not /unilidar/cloud_static: that one has moving
-          # objects removed, and only exists with mapping.launch.py filter:=object
-          topic: /unilidar/cloud/deskewed
+          # objects removed, and only exists with mapping.launch.py filter:=object. /unilidar/cloud_nav is the deskewed
+          # cloud without the wedge straight behind the robot (the handle and the hand on it), from the
+          # rear_cloud_filter_nav copy in navigation_robot.launch.py (nav_rear_filter_deg)
+          topic: /unilidar/cloud_nav
           max_obstacle_height: 2.0
           clearing: True
           marking: True

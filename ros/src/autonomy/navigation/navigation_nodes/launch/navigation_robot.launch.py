@@ -27,7 +27,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
-from launch.substitutions import IfElseSubstitution, LaunchConfiguration, OrSubstitution, PathJoinSubstitution
+from launch.substitutions import AndSubstitution, IfElseSubstitution, LaunchConfiguration, OrSubstitution, PathJoinSubstitution
 from launch_ros.actions import SetParameter
 from launch_ros.substitutions import FindPackageShare
 from nav2_common.launch import RewrittenYaml
@@ -133,6 +133,10 @@ def generate_launch_description():
                               description='false: no lidar or camera obstacles in the local costmap, only the people '
                                           '(social layer). SLAM still uses the sensors. The robot then only avoids '
                                           'the map and people: it will drive into anything that is not on the map'),
+        # 65, not the map's 45: the handle and hand marks measured on 2026-12-05 sat up to ~60 deg off straight back
+        DeclareLaunchArgument('nav_rear_filter_deg', default_value='65.0',
+                              description='the local costmap ignores lidar returns in this wedge either side of straight '
+                                          'back (the handle and the person holding it). 0 = off'),
         DeclareLaunchArgument('start_femto', default_value=OrSubstitution(use_depth_camera, LaunchConfiguration('social')),
                               choices=['true', 'false'], description='start Femto driver for depth or social navigation'),
         OpaqueFunction(function=require_navigation_sensor, condition=UnlessCondition(OrSubstitution(use_lidar, use_depth_camera))),
@@ -166,6 +170,20 @@ def generate_launch_description():
                 'filter': LaunchConfiguration('filter'),
                 'rviz': LaunchConfiguration('rviz'),
             }.items(),
+        ),
+        # the local costmap's lidar cloud: the deskewed cloud without the wedge behind the robot, where the lidar sees
+        # the handle and the hand holding it in every scan. Marked there, they sat just behind the footprint, and every
+        # turn swung the back corners through them: RPP "collision ahead" before every move. The same filter as the
+        # map's (slam/rear_cloud_filter.py, filter:=rear), a separate copy so the costmap gets it whatever the mapping
+        # filter is. Off with local_obstacles:=false (the costmap then reads no sensor) or use_lidar:=false
+        ExecuteProcess(
+            cmd=['python3', os.path.join(SRC_DIR, 'autonomy', 'slam', 'rear_cloud_filter.py'), '--ros-args',
+                 '-r', '__node:=rear_cloud_filter_nav',
+                 '-r', '/unilidar/cloud:=/unilidar/cloud/deskewed',
+                 '-r', '/unilidar/cloud_rear_filtered:=/unilidar/cloud_nav',
+                 '-p', ['rear_half_angle_deg:=', LaunchConfiguration('nav_rear_filter_deg')]],
+            condition=IfCondition(AndSubstitution(use_lidar, LaunchConfiguration('local_obstacles'))),
+            output='screen',
         ),
         # Nav2 with the real-robot params. Not with teleop:=true, so the keyboard has /cmd_vel to itself.
         # bond_timeout 0 = no heartbeat check. With it, Nav2's lifecycle manager switches ALL of Nav2 off as soon as one

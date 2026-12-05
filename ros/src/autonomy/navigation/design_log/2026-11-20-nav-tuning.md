@@ -285,6 +285,31 @@ them. This costs more CPU on the Jetson, so watch it.
   1.5 s to the side -> kept; walking 1.5 s in front -> dropped; walking 2.5 s to the side -> dropped; standing 2 s in
   front (tracker dropout) -> kept. All as intended.
 
+### M. Local costmap ignores the handle behind the robot: changed, tested offline only (2026-12-05)
+
+- **Problem**: with the correct footprint (J), the robot still wouldn't start on short, clear paths (a gentle curve
+  in front of it). Every goal: `RegulatedPurePursuitController detected collision ahead!`, then `Controller patience
+  exceeded`. The local costmap had 110 lethal cells within 0.8 m of the robot, all from the sensors (nobody on
+  `/people`). The closest sat right against the back edge of the footprint, 0.29-0.39 m behind the centre and at the
+  back-left corner, 0.75-1.05 m high: the handle and the hand on it, seen by the lidar in every scan. Footprint
+  clearing only erases marks inside the footprint, and the handle sticks out behind it. On a curve the robot turns,
+  its back corners swing through those cells, and RPP refuses to move.
+- **Not the cause**: the blue/purple inflation. RPP only stops for lethal cells under the footprint; near obstacles it
+  only slows down (`use_cost_regulated_linear_velocity_scaling`), never below `regulated_linear_scaling_min_speed`
+  0.1 m/s.
+- **Change**:
+  - `navigation_robot.launch.py` runs a second copy of the map's rear filter (`slam/rear_cloud_filter.py`, from
+    `filter:=rear`), `rear_cloud_filter_nav`: the deskewed cloud without the wedge straight behind the robot, on
+    `/unilidar/cloud_nav`. The local costmap's `lidar` source reads it. `lidar_clearing` still uses the full cloud.
+  - `rear_cloud_filter.py` takes the wedge as a parameter, `rear_half_angle_deg` (default 45, the map's rear 90 deg as
+    before). Navigation uses `nav_rear_filter_deg:=65` by default: the marks sat up to ~60 deg off straight back. `0`
+    turns it off.
+- **Cost**: the local costmap no longer sees lidar returns in that wedge behind the robot. The robot never reverses,
+  and that's where the handle and the person holding it are. The camera only looks forward anyway.
+- **Offline check**: points straight behind and 30 deg behind-right dropped at 45 and 65 deg; a point at the back-left
+  corner (55 deg) kept at 45 and dropped at 65; beside and in front always kept. The node with the launch's remaps
+  read `/unilidar/cloud/deskewed` and published `/unilidar/cloud_nav`.
+
 ## Ideas not tried yet
 
 ### MPPI on the real robot again
@@ -439,6 +464,16 @@ body is visible, and the camera only sees in front. A test person clicked in RVi
   looks for the old CP2104 adapter by name, so the lidar only works with
   `lidar_port:=/dev/serial/by-id/usb-FTDI_TTL-234X-3V3_FT4IZOFC-if00-port0`. Open: update `LIDAR_BY_ID` in
   `navigation_robot.launch.py` and the ports table in the SLAM README.
+- 2026-12-05: the lidar through the FTDI cable came in at only **1.7 clouds/s** (instead of ~10) and its IMU topic
+  was missing, so RViz and the local costmap looked slow. Cause: the FTDI adapter's `latency_timer` was the default
+  16 ms, which breaks the 2 Mbaud stream into late bursts and loses packets. Set to 1 ms
+  (`/sys/bus/usb-serial/devices/ttyUSB0/latency_timer`): **9.6 clouds/s** (gaps at most 0.12 s), IMU at 245 Hz,
+  deskewed cloud at 10 Hz. The setting resets when the cable is unplugged; a udev rule on the Jetson makes it
+  permanent: `ACTION=="add", SUBSYSTEM=="usb-serial", DRIVER=="ftdi_sio", ATTR{latency_timer}="1"` in
+  `/etc/udev/rules.d/99-ftdi-low-latency.rules`.
+- Same day, with the lidar fixed: the costmaps still ran below their 5 Hz (local 3.6 Hz, global 2.9 Hz), because the
+  Jetson was full (load ~6 on 6 cores): RTAB-Map mapping with lidar + camera ~110% of a core, the camera driver ~110%,
+  people detection ~55%.
 - With the lidar on but not sending (wrong port), RTAB-Map gets nothing at all, even with the camera working
   (`Did not receive data since 5 seconds!`): it waits for both. Use `use_lidar:=false` when the lidar is off.
 
@@ -488,6 +523,8 @@ body is visible, and the camera only sees in front. A test person clicked in RVi
 - K: local `publish_frequency` back to 2.0; global `update_frequency` back to 3.0 and
   `publish_frequency` to 1.0; `RateController hz` back to 1.0 in the two navigate_to_pose trees.
 - L: set `out_of_view_distance:=0.0` on people_node: nobody counts as close, so the old timeouts apply everywhere.
+- M: `nav_rear_filter_deg:=0` at launch (keeps everything), or point the local costmap's `lidar` source back to
+  `/unilidar/cloud/deskewed`.
 - H: back to E (everything position-only): set `goal_behavior_tree:=''` on places_node and make the default trees use
   `general_goal_checker`. Back to before E: `goal_checker_plugins: ["precise_goal_checker"]` and drop
   `goal_checker_id` from the trees.
