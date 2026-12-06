@@ -1,0 +1,6 @@
+# The indoor world with no one in it (the baseline run). Read by people_node.py:
+#
+#   ros2 launch /workspace/ros/src/simulation/launch/sim_navigation.launch.py scenario:=none
+#
+# The default scenario, kept as a file so every scenario starts the same way.
+people: []

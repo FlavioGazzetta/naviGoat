@@ -28,7 +28,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, I
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import AndSubstitution, IfElseSubstitution, LaunchConfiguration, OrSubstitution, PathJoinSubstitution
-from launch_ros.actions import SetParameter
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 from nav2_common.launch import RewrittenYaml
 
@@ -61,7 +61,7 @@ def social_nav():
     return [
         # YOLO, loaded once, asked over HTTP by the tracker (http://127.0.0.1:8767)
         ExecuteProcess(cmd=['python3', '-u', os.path.join(PERCEPTION_DIR, 'yolo_server.py')], output='screen', condition=social),
-        # the tracker, with the same options as in pete.launch.py. Its own Python (the image's SOCIAL=true layer), run from
+        # the tracker, with the same options as in jetson2_perception.launch.py. Its own Python (the image's SOCIAL=true layer), run from
         # its folder so the YOLO weights saved there are reused
         ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', 'femto_track_people.py', '--yolo-url', 'http://127.0.0.1:8767',
                             '--imgsz', '320', '--conf', '0.40', '--max-age', '1.0', '--no-plot'],
@@ -87,6 +87,7 @@ def require_navigation_sensor(context):
 def generate_launch_description():
     use_lidar = LaunchConfiguration('use_lidar')
     use_depth_camera = LaunchConfiguration('use_depth_camera')
+    camera_obstacles = LaunchConfiguration('camera_obstacles')
     lidar_sources = 'lidar lidar_clearing'  # the local costmap's sources in nav2_params.yaml
     depth_sources = 'depth_camera depth_camera_clearing'
     # local_obstacles:=false gives the local costmap's voxel layer no sensor at all (not even subscribed, so no CPU spent
@@ -122,13 +123,18 @@ def generate_launch_description():
         DeclareLaunchArgument('teleop', default_value='false', choices=['true', 'false'],
                               description='true: no Nav2, so you can map with teleop without Nav2 fighting it over /cmd_vel. '
                                           'Ctrl+C saves the map; launch again without teleop (mode:=localisation) to navigate'),
+        # social and use_depth_camera START things on this Jetson (YOLO + the people tracker, the camera driver). On the
+        # robot those run on Jetson 2 (jetson2_perception.launch.py people:=true), so both are off here. The people are
+        # still drawn and avoided: people_node and the social layer always read /social_perception/tracks, from wherever
         DeclareLaunchArgument('social', default_value='false', choices=['true', 'false'],
-                              description='true: social nav with real people (camera, YOLO server, people tracker). Not '
-                                          'together with pete.launch.py people:=true, which starts the same ones'),
+                              description='true: run the YOLO server and the people tracker on this Jetson'),
         DeclareLaunchArgument('use_lidar', default_value='true', choices=['true', 'false'],
                               description='use lidar scans for SLAM and local costmap obstacles'),
         DeclareLaunchArgument('use_depth_camera', default_value='false', choices=['true', 'false'],
-                              description='use Femto RGB-D input for SLAM and local costmap obstacles'),
+                              description='true: the camera is on this Jetson: start its driver and use RGB-D in SLAM'),
+        DeclareLaunchArgument('camera_obstacles', default_value=use_depth_camera, choices=['true', 'false'],
+                              description='true: low obstacles from the camera in the local costmap, from its depth image '
+                                          '(works with the camera on the other Jetson too)'),
         DeclareLaunchArgument('local_obstacles', default_value='true', choices=['true', 'false'],
                               description='false: no lidar or camera obstacles in the local costmap, only the people '
                                           '(social layer). SLAM still uses the sensors. The robot then only avoids '
@@ -143,9 +149,21 @@ def generate_launch_description():
 
         # share one camera between rgb-d slam, nav2 and social perception
         ExecuteProcess(
+            # no point cloud from the driver: nobody else uses it, and we make a lighter one below
             cmd=['ros2', 'launch', os.path.join(SRC_DIR, 'hardware', 'camera', 'launch', 'camera.launch.py'),
-                 ['enable_point_cloud:=', use_depth_camera]],
+                 'enable_point_cloud:=false'],
             output='screen', condition=IfCondition(LaunchConfiguration('start_femto')),
+        ),
+        # the local costmap's camera cloud, made here from the depth image, wherever the camera is (this Jetson or the
+        # other one, over the Ethernet cable). The driver's own cloud was ~229 000 points a frame and cost a lot to make,
+        # send and trace; every 4th pixel, merged into 5 cm cubes, is a few thousand points with the same 5 cm detail
+        Node(
+            package='rtabmap_util', executable='point_cloud_xyz', name='camera_cloud', output='screen',
+            parameters=[{'decimation': 4, 'voxel_size': 0.05, 'min_depth': 0.2, 'max_depth': 3.0,
+                         'approx_sync': True, 'qos': 2, 'qos_camera_info': 2}],  # 2 = best effort, like the camera
+            remappings=[('depth/image', '/camera/depth/image_raw'), ('depth/camera_info', '/camera/depth/camera_info'),
+                        ('cloud', '/navigation/camera_points')],
+            condition=IfCondition(AndSubstitution(camera_obstacles, LaunchConfiguration('local_obstacles'))),
         ),
 
         # the base, with the motors turned on once it's connected
@@ -199,7 +217,7 @@ def generate_launch_description():
                 SetParameter(name='bond_timeout', value=0.0),
                 IncludeLaunchDescription(
                     PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('nav2_bringup'), 'launch', 'navigation_launch.py'])),
-                    launch_arguments={'params_file': IfElseSubstitution(use_depth_camera, if_value=depth_nav2_params, else_value=nav2_params),
+                    launch_arguments={'params_file': IfElseSubstitution(camera_obstacles, if_value=depth_nav2_params, else_value=nav2_params),
                                       'use_sim_time': 'false', 'use_composition': 'False'}.items(),
                 ),
             ],

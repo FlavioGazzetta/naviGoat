@@ -10,10 +10,10 @@ People come from three places, and are all published together on /people, 10 tim
     out_of_view_standing / out_of_view_walking seconds. Otherwise the path would turn back into someone as soon as
     they leave the camera's view.
   - RViz's "Publish Point" tool: a click adds a standing person, a click on one removes them.
-  - fake_people, a YAML file of made-up people for testing (see ../config/fake_people.yaml): standing people, and
+  - fake_people, a YAML file of made-up people for testing (see simulation/scenarios/): standing people, and
     people walking back and forth between two points.
 
-    python3 people_node.py --ros-args -p use_sim_time:=true -p fake_people:=../config/fake_people.yaml
+    python3 people_node.py --ros-args -p use_sim_time:=true -p fake_people:=../../../simulation/scenarios/static.yaml
 """
 
 # this node collects all the people we know about and puts them on the map, so the social layer (in the costmaps)
@@ -160,7 +160,7 @@ class PeopleNode(Node):
     def relay_tracks_from(self, domain):
         """Listen to Enid's tracker on another ROS domain, and pass its messages on to /social_perception/tracks here.
 
-        For real people on the simulated map (navigation_sim.launch.py real_people:=true): the simulation then runs on its
+        For real people on the simulated map (sim_navigation.launch.py real_people:=true): the simulation then runs on its
         own domain, so the real camera's /camera/... images, which are on the tracker's domain, don't mix with Gazebo's."""
         if domain == self.context.get_domain_id():
             return  # it's our own domain: the normal subscription already gets the tracks

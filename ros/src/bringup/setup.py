@@ -10,7 +10,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        ('share/' + package_name + '/launch', ['launch/launch.py', 'launch/base.launch.py']),
+        ('share/' + package_name + '/launch', ['launch/jetson1_navigation.launch.py', 'launch/base.launch.py']),
     ],
     install_requires=['setuptools'],
     maintainer='maxryan4',

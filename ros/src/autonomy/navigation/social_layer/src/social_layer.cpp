@@ -3,7 +3,7 @@
 // People come from people_node.py on /people. At every costmap update, this layer draws three rules:
 //   1. personCost(): each person is an obstacle, with a personal space around them that fades out, and reaches
 //      further ahead of someone walking.
-//   2. groupCost(): two people closer than group_distance are together, and the strip between them is expensive,
+//   2. groupCost(): two people closer than group_distance are together, and the space between them is expensive,
 //      so the robot goes around them when it can.
 //   3. predictionCost(): a strip along where each walker will be in the next prediction_time seconds.
 //
@@ -80,8 +80,7 @@ public:
     declareParameter("motion_stretch", rclcpp::ParameterValue(1.0));   // m more space ahead of a walker, per m/s
     declareParameter("min_speed", rclcpp::ParameterValue(0.25));       // m/s: anyone slower is standing
     declareParameter("group_distance", rclcpp::ParameterValue(2.2));   // m: closer than this, two people are together
-    declareParameter("group_width", rclcpp::ParameterValue(0.6));      // m: width of the strip between them
-    declareParameter("group_cost", rclcpp::ParameterValue(220));
+    declareParameter("group_cost", rclcpp::ParameterValue(252));       // the most that isn't a wall
     declareParameter("prediction_time", rclcpp::ParameterValue(2.0));  // s ahead a walker's path is predicted
     declareParameter("prediction_width", rclcpp::ParameterValue(1.0)); // m: width of that path
     declareParameter("prediction_cost", rclcpp::ParameterValue(200));
@@ -120,8 +119,8 @@ public:
       }
     }
 
-    // the box around everything we're going to draw: each person's space, and where the walkers are going.
-    // (the strips between groups are inside the people's boxes already, so they don't need adding)
+    // the box around everything we're going to draw: each person's space, the space between each group, and where
+    // the walkers are going
     Box now;
     for (const Person & p : people_) {
       double r = reach(p);
@@ -130,6 +129,10 @@ public:
       if (!ahead.empty()) {
         now.add(ahead.min_x, ahead.min_y, ahead.max_x, ahead.max_y);
       }
+    }
+    for (const auto & group : groups_) {
+      Box between = groupBox(group.first, group.second);
+      now.add(between.min_x, between.min_y, between.max_x, between.max_y);
     }
     // make Nav2's update area big enough for both boxes. min_x... are pointers so we can change Nav2's values
     for (const Box & box : {last_, now}) {
@@ -154,9 +157,8 @@ public:
     for (const auto & group : groups_) {
       const Person & a = group.first;
       const Person & b = group.second;
-      double w = group_width_ / 2.0;
-      paint(grid, min_i, min_j, max_i, max_j,
-        std::min(a.x, b.x) - w, std::min(a.y, b.y) - w, std::max(a.x, b.x) + w, std::max(a.y, b.y) + w,
+      Box between = groupBox(a, b);
+      paint(grid, min_i, min_j, max_i, max_j, between.min_x, between.min_y, between.max_x, between.max_y,
         [&](double x, double y) {return groupCost(a, b, x, y);});
     }
     // rule 3, for everyone walking (standing people have an empty box)
@@ -199,15 +201,28 @@ private:
     return personal_space_cost_ * f * f;
   }
 
-  // Rule 2: don't pass between two people who are together. The strip of group_width between them costs group_cost.
+  // Rule 2: don't pass between two people who are together. The space they share is the circle with the two of
+  // them on its edge (its middle is halfway between them), and all of it costs group_cost.
+  // It's the same cost all the way across, not fading, because what the planner weighs is the cost a path picks up
+  // crossing it against the extra length of going around. Across ~2 m at 252, that's worth a detour of about 2 m
+  // (with the planner's cost_penalty 1.0). The 0.6 m strip at 220 it replaced was only worth ~0.5 m, so once the
+  // paths were made straighter the planner cut between the two people. Still not a wall: with no way around (a
+  // corridor), the robot goes through.
   double groupCost(const Person & a, const Person & b, double x, double y) const
   {
-    double sx = b.x - a.x, sy = b.y - a.y;  // the line from person a to person b
-    double length2 = sx * sx + sy * sy;  // its length squared
-    // t = how far along that line the cell is: 0 at a, 1 at b (clamped, so it stays between the two of them)
-    double t = length2 > 0.0 ? std::clamp(((x - a.x) * sx + (y - a.y) * sy) / length2, 0.0, 1.0) : 0.0;
-    double d = std::hypot(x - (a.x + t * sx), y - (a.y + t * sy));  // distance to the segment between them
-    return d <= group_width_ / 2.0 ? group_cost_ : 0.0;  // inside the strip: expensive, outside: nothing
+    double mid_x = (a.x + b.x) / 2.0, mid_y = (a.y + b.y) / 2.0;  // halfway between them
+    double radius = std::hypot(b.x - a.x, b.y - a.y) / 2.0;  // half the distance between them
+    return std::hypot(x - mid_x, y - mid_y) <= radius ? group_cost_ : 0.0;  // inside: expensive, outside: nothing
+  }
+
+  // The box around the space between two people: around the circle with the two of them on its edge.
+  Box groupBox(const Person & a, const Person & b) const
+  {
+    Box box;
+    double mid_x = (a.x + b.x) / 2.0, mid_y = (a.y + b.y) / 2.0;
+    double radius = std::hypot(b.x - a.x, b.y - a.y) / 2.0;
+    box.add(mid_x - radius, mid_y - radius, mid_x + radius, mid_y + radius);
+    return box;
   }
 
   // Rule 3: where a walker is going. The strip of prediction_width along their velocity, as far as they walk in
@@ -329,7 +344,6 @@ private:
     motion_stretch_ = get("motion_stretch").as_double();
     min_speed_ = get("min_speed").as_double();
     group_distance_ = get("group_distance").as_double();
-    group_width_ = get("group_width").as_double();
     group_cost_ = std::clamp<int64_t>(get("group_cost").as_int(), 0, 252);
     prediction_time_ = get("prediction_time").as_double();
     prediction_width_ = get("prediction_width").as_double();
@@ -338,7 +352,7 @@ private:
 
   // the parameters, filled in by readParameters() (the _ at the end is how we name the class's own variables)
   double people_timeout_, ignore_radius_, person_radius_, personal_space_, personal_space_cost_, motion_stretch_;
-  double min_speed_, group_distance_, group_width_, group_cost_, prediction_time_, prediction_width_, prediction_cost_;
+  double min_speed_, group_distance_, group_cost_, prediction_time_, prediction_width_, prediction_cost_;
 
   rclcpp::Subscription<navigoat_msgs::msg::People>::SharedPtr sub_;  // the /people subscription
   std::mutex mutex_;  // latest_ is written by the subscription and read by the costmap updates

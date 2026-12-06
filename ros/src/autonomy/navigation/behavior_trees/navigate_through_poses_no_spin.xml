@@ -35,6 +35,13 @@
         <Fallback>
           <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
           <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+          <!-- also recover (back up, clear, wait, retry) when the planner had no TF (202: a localisation blip) or
+               took the start or goal for an obstacle (205, 206: e.g. a localisation offset next to a wall).
+               Nav2's own check leaves these out, so the goal used to fail at once, without trying anything (R) -->
+          <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="202;205;206"/>
+          <!-- and when the controller lost TF while driving (102: e.g. RTAB-Map's map -> odom a few ms late). Without
+               this the goal ended at once and Pete said he couldn't get there, a second before TF was back (V) -->
+          <AreErrorCodesPresent error_code="{follow_path_error_code}" error_codes_to_check="102"/>
         </Fallback>
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>

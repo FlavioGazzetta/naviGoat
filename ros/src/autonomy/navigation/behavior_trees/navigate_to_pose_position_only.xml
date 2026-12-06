@@ -2,6 +2,7 @@
   navigate_to_pose_no_spin.xml with general_goal_checker: only the goal's position counts, the robot arrives in whatever
   direction is convenient. places_node asks for this tree with each of its goals (voice, saved places, objects, points),
   through the goal's behavior_tree field. Goals from RViz use the default tree, which keeps the heading.
+  The path is planned to arrive the way it naturally comes in, not facing the goal's heading (PlanArrivingNaturally).
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
@@ -11,7 +12,40 @@
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
         <RateController hz="2.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <!-- keep the current path while it's still valid (R): plan again only when it's blocked (e.g. a person
+                 stepped onto it), the goal changed, or it's 5 s old. Planning twice a second made the path swap sides
+                 around obstacles, and the robot hesitated between them -->
+            <Fallback name="KeepValidPath">
+              <ReactiveSequence>
+                <Inverter>
+                  <PathExpiringTimer seconds="5" path="{path}"/>
+                </Inverter>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <!-- the Lattice planner always plans to arrive facing the goal's heading, and when the path comes in from
+                   another direction it loops round just before the goal. The heading doesn't count here, so: a quick
+                   2D path first (ArrivalHeading, its last pose faces the way it comes in), then the real path to
+                   the same spot, arriving that way. If that fails, plan to the goal as it was sent -->
+              <Fallback name="PlanArrivingNaturally">
+                <!-- within 1 m of the goal, only the 2D path: turn towards the goal and drive there. From this close
+                     (e.g. after stepping aside for someone, facing away) the Lattice can only reach a heading with a
+                     loop, its curves are at least 0.5 m in radius -->
+                <Sequence name="CloseToGoal">
+                  <GetCurrentPose current_pose="{robot_pose}"/>
+                  <ArePosesNear ref_pose="{robot_pose}" target_pose="{goal}" tolerance="1.0"/>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="ArrivalHeading" error_code_id="{compute_path_error_code}"/>
+                </Sequence>
+                <Sequence>
+                  <ComputePathToPose goal="{goal}" path="{arrival_path}" planner_id="ArrivalHeading"/>
+                  <GetPoseFromPath path="{arrival_path}" index="-1" pose="{arrival_goal}"/>
+                  <ComputePathToPose goal="{arrival_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                </Sequence>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              </Fallback>
+            </Fallback>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
@@ -30,6 +64,13 @@
         <Fallback>
           <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
           <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+          <!-- also recover (back up, clear, wait, retry) when the planner had no TF (202: a localisation blip) or
+               took the start or goal for an obstacle (205, 206: e.g. a localisation offset next to a wall).
+               Nav2's own check leaves these out, so the goal used to fail at once, without trying anything (R) -->
+          <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="202;205;206"/>
+          <!-- and when the controller lost TF while driving (102: e.g. RTAB-Map's map -> odom a few ms late). Without
+               this the goal ended at once and Pete said he couldn't get there, a second before TF was back (V) -->
+          <AreErrorCodesPresent error_code="{follow_path_error_code}" error_codes_to_check="102"/>
         </Fallback>
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>

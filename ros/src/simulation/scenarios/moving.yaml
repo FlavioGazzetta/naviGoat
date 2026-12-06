@@ -1,9 +1,8 @@
-# Scenario 3 of autonomy/navigation/navigation_scenarios.md: people walking in the indoor world.
-# Read by people_node.py through navigation_sim.launch.py fake_people:=<this file>.
+# People walking in the indoor world. Read by people_node.py:
 #
-#   ros2 launch $SIM fake_people:=/workspace/ros/src/simulation/config/people_moving.yaml
+#   ros2 launch /workspace/ros/src/simulation/launch/sim_navigation.launch.py scenario:=moving
 #
-# Map coordinates in metres (see people_static.yaml for the room and the test route). Each walker goes back and forth
+# Map coordinates in metres (see static.yaml for the room and the test route). Each walker goes back and forth
 # between from and to at speed m/s, starting at `from` when people_node starts, so where they are when you send a goal
 # depends on when you send it. They are only in RViz (purple cylinders, with an arrow in front of them) and in Nav2's
 # costmaps (social layer): Gazebo and the lidar don't see them. The social layer also puts an expensive strip where each

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts all of Pete on the Jetson with one command: the container (GPU, camera, sound), Ollama, and pete.launch.py.
+# Starts all of Pete on the Jetson with one command: the container (GPU, camera, sound), Ollama, and jetson2_perception.launch.py.
 #
 #   ros/src/core/start_pete.sh                 camera, perception, middleman
 #   ros/src/core/start_pete.sh voice:=true     also the headset, Whisper and the voice node
@@ -9,7 +9,7 @@
 #                                              first. Another laptop address: SHOW_SPEAKER=<address> in front
 #   PETE_IMAGE=navigoat:gps ros/src/core/start_pete.sh gps:=true     another image, here the one with the GPS layer
 #
-# Any arguments go to pete.launch.py. The Anthropic API key is read from ~/pete.env (see pete.env.example);
+# Any arguments go to jetson2_perception.launch.py. The Anthropic API key is read from ~/pete.env (see pete.env.example);
 # without that file Pete uses the local model only. Ctrl+C stops everything.
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
 VOICE_DIR=$REPO/ros/src/interaction/voice
@@ -32,4 +32,4 @@ exec docker run --rm -it --name navigoat-dev --network=host --ipc=host --runtime
   --privileged -v /dev:/dev -v "$REPO:/workspace" -v ~/.nv-cache:/root/.nv -v ~/.local/share/navigoat:/root/.local/share/navigoat \
   -v "$RUNTIME_DIR/pulse:$RUNTIME_DIR/pulse" -e PULSE_SERVER=unix:$RUNTIME_DIR/pulse/native \
   "${ENV_FILE[@]}" "${PETE_IMAGE:-navigoat:dev}" bash -c "(ollama serve > /tmp/ollama.log 2>&1 &); source /opt/ros/jazzy/setup.bash && \
-    ros2 launch /workspace/ros/src/core/launch/pete.launch.py $*"
+    ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py $*"

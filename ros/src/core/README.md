@@ -81,10 +81,10 @@ On the Jetson, [start_pete.sh](start_pete.sh) does everything: the headset and W
 ```
 
 
-[launch/pete.launch.py](launch/pete.launch.py) starts the camera, perception (scene description, then object detection once Qwen has loaded) and the middleman with one command. The container needs the camera (`--privileged -v /dev:/dev`) and the GPU, as in [perception's README](../autonomy/perception/README.md):
+[launch/jetson2_perception.launch.py](launch/jetson2_perception.launch.py) starts the camera, perception (scene description, then object detection once Qwen has loaded) and the middleman with one command. The container needs the camera (`--privileged -v /dev:/dev`) and the GPU, as in [perception's README](../autonomy/perception/README.md):
 
 ```bash
-ros2 launch /workspace/ros/src/core/launch/pete.launch.py
+ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py
 ```
 
 | Argument | Default | |

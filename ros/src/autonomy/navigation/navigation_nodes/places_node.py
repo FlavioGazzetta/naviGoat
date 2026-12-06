@@ -126,6 +126,8 @@ class PlacesNode(Node):
         self.create_subscription(PointStamped, '/object_mapping', self.on_object, 10)
         self.create_subscription(String, '/navigation/cancel', self.on_cancel, 10)
         self.create_subscription(String, '/middleman/mode', self.on_middleman_mode, 10)
+        # map_manager.py: which places file goes with the map we're on now. Latched, so we also get the last one sent
+        self.create_subscription(String, '/navigation/places_file', self.on_places_file, latched)
 
         # what we're driving to right now. when we send a new goal or cancel, the old one is forgotten, and anything
         # Nav2 says about an older goal is ignored (otherwise an old goal ending could say "arrived" for the wrong place)
@@ -225,8 +227,8 @@ class PlacesNode(Node):
 
     def drive_to(self, label, spoken, x, y, yaw):
         """Send Nav2 to (x, y) on the map. A new goal replaces the one being driven to. Nav2 needs a heading in the goal,
-        so yaw is the direction that's convenient to arrive in, but arrival only checks the position (the goal asks for
-        the position-only tree, whose goal checker's yaw_goal_tolerance covers every direction)."""
+        but the position-only tree plans its own (the way the path naturally comes in) and only falls back on yaw if
+        that fails. Arrival only checks the position."""
         # if Nav2 isn't running there's nothing we can do (we wait 2 s max for it)
         if not self.navigator.wait_for_server(timeout_sec=2.0):
             self.status('error:Nav2 is not running (no navigate_to_pose action server)')
@@ -300,8 +302,8 @@ class PlacesNode(Node):
             self.say(f"I don't know where the {name} is yet.")
             return
         # drive to where the robot was when the place was saved. the way it faced then doesn't matter: the goal's
-        # heading is the direction from the robot to the place, the way it naturally arrives. (the sim's planner plans
-        # to the exact heading, so the saved one could make it loop round at the end.) arrival only checks the position
+        # heading is the direction from the robot to the place. (the tree picks the heading it plans with itself, this
+        # one is only its fallback.) arrival only checks the position
         robot = self.robot_pose()
         yaw = math.atan2(place['y'] - robot[1], place['x'] - robot[0]) if robot else place['yaw']
         self.drive_to(name, f'the {name}', place['x'], place['y'], yaw)
@@ -335,6 +337,19 @@ class PlacesNode(Node):
         self.save_places()
         self.publish_markers()
         self.status(f'forgot:{name}')
+
+    def on_places_file(self, msg):
+        """The map changed (map_manager.py): from now on, use the places saved with the new map."""
+        path = os.path.expanduser(msg.data)
+        if not path or path == self.places_file:
+            return  # it's the file we already have: nothing to do
+        # a place saved on the old map means nothing on the new one, so stop driving to it
+        self.cancel()
+        self.places_file = path
+        self.places = self.load_places()
+        self.publish_markers()  # also sends the new names to the middleman
+        saved = ', '.join(sorted(self.places)) or 'none yet'
+        self.get_logger().info(f'Map changed: {len(self.places)} places saved in {self.places_file}: {saved}')
 
     def on_goto(self, msg):
         # drive to a saved place by name (handy for testing without the middleman)
