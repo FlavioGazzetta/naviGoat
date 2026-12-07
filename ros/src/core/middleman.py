@@ -105,6 +105,10 @@ _FORGET_HERE = re.compile(r"^(?:here|(?:this|my|the) (?:current |saved )?(?:plac
 _FORGET_CALLED = re.compile(r"^(?:the |a |my )?(?:saved |remembered )?(?:place|location|spot|position) (?:called|named)(?: (?P<name>.+))?$")
 # Words that cannot name a saved place: "forget it" means never mind, and a place called "here" would clash with HERE.
 _NOT_A_PLACE_NAME = ('', 'it', 'that', 'this', 'there', 'here', 'everything', 'well', 'too', 'also')
+# "forget what I said", "forget the last thing": forgetting words, not a place. A name with one of these is not taken
+# as an unknown place (that would answer "I don't have a saved place called what i said"); it goes to the other rules.
+_NOT_PLACE_WORDS = re.compile(r"\b(what|which|who|i|i'm|you|me|we|us|it|that|said|say|told|asked|thing|things|"
+                              r"everything|anything|something|all|last|previous|before|earlier|again|instead|request|command)\b")
 # "start a new map", "open a new map called the house", "start a map called house"
 _NEW_MAP = re.compile(r"\b(start|open|make|create|begin)( up)?( (a|another|the))? (new|fresh) map\b|^(a )?new map\b"
                       r"|\bswitch to (a|another) (new|fresh) map\b|\b(start|make|create|begin) (a )?map (called|named)\b")
@@ -465,7 +469,7 @@ def forget_decision(text, locations):
     if known is None:
         # "delete", "remove" and "erase" only count with a place Pete knows, or with "the place called". A long unknown
         # name is more likely another request ("forget about the kitchen, take me to the bathroom") than a place
-        if called is None and (match.group('verb') != 'forget' or len(name.split()) > 3):
+        if called is None and (match.group('verb') != 'forget' or len(name.split()) > 3 or _NOT_PLACE_WORDS.search(name)):
             return None
         return Decision(None, text=text, reply=f"I don't have a saved place called {name}.")
     # a catalog place that was never saved is turned down by Middleman.handle(), which knows the saved ones

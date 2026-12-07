@@ -224,6 +224,14 @@ class ClassifyTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(classify(text, middleman.LOCATIONS + ['balcony']).forget_place, '')
 
+    def test_forgetting_what_was_said_is_not_an_unknown_place(self):
+        for text in ('pete forget what i said', 'pete forget the last thing', 'forget what you just heard',
+                     'forget my last request', 'forget all that'):
+            with self.subTest(text):
+                decision = classify(text)
+                self.assertTrue(decision is None or ("saved place" not in decision.reply and not decision.forget_place))
+        self.assertEqual(classify('forget the attic').reply, "I don't have a saved place called attic.")  # still a place
+
     def test_forget_the_place_called_needs_a_name(self):
         decision = classify('forget the place called')
         self.assertEqual(decision.forget_place, '')
