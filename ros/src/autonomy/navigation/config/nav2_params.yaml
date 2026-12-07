@@ -129,8 +129,9 @@ controller_server:
       # MPPI's own settings, read by the shim's MPPI under this same name
       time_steps: 40           # x model_dt = 2 s ahead (sim: 56). Lighter for the Jetson
       model_dt: 0.05
-      batch_size: 1000         # trajectories per cycle (sim: 2000). If the log says the control loop misses its
-                               # rate, try 600, or controller_frequency 15
+      batch_size: 600          # trajectories per cycle. Was 1000 until 2026-12-07 (AH): the Jetson only managed
+                               # ~10 Hz instead of 20, so each command jumped and one wheel stuttered. If the log
+                               # still says the control loop misses its rate, try controller_frequency 15
       iteration_count: 1
       vx_max: 0.7              # m/s top speed (was 0.5, it felt slow). Two more caps: the velocity smoother below
                                # and the base driver (max_xspeed in bringup/launch/base.launch.py). Change all three
