@@ -20,6 +20,8 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(os.path.join(launch_dir, 'mapping.launch.py')),
             launch_arguments={
                 'start_base': 'false',
+                'start_camera': 'false',
+                'use_rgbd': 'false',
                 'lidar_port': LaunchConfiguration('lidar_port'),
                 'database_path': LaunchConfiguration('database_path'),
                 'rviz': LaunchConfiguration('rviz'),

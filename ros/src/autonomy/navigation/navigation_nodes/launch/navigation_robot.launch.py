@@ -182,6 +182,7 @@ def generate_launch_description():
                 'database_path': LaunchConfiguration('database_path'),
                 'mode': LaunchConfiguration('mode'),
                 'odom_frame_id': 'odom',
+                'start_camera': 'false',
                 'use_rgbd': use_depth_camera,
                 'subscribe_scan_cloud': use_lidar,
                 'lidar_port': LaunchConfiguration('lidar_port'),
