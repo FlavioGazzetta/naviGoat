@@ -8,6 +8,9 @@ rtabmap:
     Optimizer/GravitySigma: '0.3'
     RGBD/LinearUpdate: '0'
     RGBD/AngularUpdate: '0'
+    # x, y and yaw only: the robot drives on a flat floor. In full 3D the map frame had drifted 2.3 deg in pitch and
+    # 18 cm up from odom (2026-12-07), so in RViz the local costmap (odom) sat tilted against the global one (map)
+    Reg/Force3DoF: 'true'
 
     # Occupancy grid. Heights are relative to base_link; the lidar sits 0.5 m above it and only sees upwards.
     # Set explicitly so values saved in an old database (e.g. MaxObstacleHeight 0.5) can't override them.

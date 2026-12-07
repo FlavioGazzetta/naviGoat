@@ -14,6 +14,8 @@ vibrations.
   (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there. 2D Goal Pose goals do the
   same, then turn on the spot to the arrow's heading.
 - **Controller**: MPPI, turns while driving, 0.7 m/s, never reverses. If it gets stuck it backs up 20 cm once.
+- **Obstacles** (lidar and camera) are in both costmaps, so the path goes round things that aren't on the map. They
+  fade about 1 s after they're last seen.
 - **People** (social layer, in both costmaps). Only the person blocks, so in a corridor the robot still gets through:
 
   | Rule | Cost |
