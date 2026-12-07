@@ -13,7 +13,7 @@ vibrations.
   path is blocked, the goal changes, or every 5 s. Voice and place goals arrive facing whichever way is natural
   (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there. 2D Goal Pose goals do the
   same, then turn on the spot to the arrow's heading.
-- **Controller**: MPPI, turns while driving, 0.5 m/s, never reverses. If it gets stuck it backs up 20 cm once.
+- **Controller**: MPPI, turns while driving, 0.7 m/s, never reverses. If it gets stuck it backs up 20 cm once.
 - **People** (social layer, in both costmaps). Only the person blocks, so in a corridor the robot still gets through:
 
   | Rule | Cost |
@@ -47,7 +47,18 @@ while the map saves.
 
 ## RViz on the laptop
 
-From the repository folder on the laptop:
+From the repository folder on the laptop. Pick one way per laptop: both build into `build/` and `install/`.
+
+**Without Docker** (ROS Jazzy installed):
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-up-to p2os_urdf     # once, for the robot's 3D model
+source install/setup.bash
+export FASTRTPS_DEFAULT_PROFILES_FILE=$PWD/ros/src/autonomy/navigation/config/fastdds_usb.xml   # ROS over the cable
+rviz2 -d ros/src/autonomy/navigation/config/robot.rviz
+```
+
+**With Docker**:
 ```bash
 xhost +si:localuser:root
 docker run --rm -it --name navigoat-rviz --network=host -e DISPLAY -v "$PWD:/workspace" -w /workspace \
@@ -57,9 +68,11 @@ source install/setup.bash
 export FASTRTPS_DEFAULT_PROFILES_FILE=/workspace/ros/src/autonomy/navigation/config/fastdds_usb.xml   # ROS over the cable
 rviz2 -d ros/src/autonomy/navigation/config/robot.rviz
 ```
-- **Without Docker** (ROS Jazzy installed): the last four lines from the repository folder, after
-  `source /opt/ros/jazzy/setup.bash`, with `$PWD` instead of `/workspace`. Pick one per laptop: both build into
-  `build/` and `install/`.
+
+- **RViz stays empty**: plug the cable in before the robot's launch starts. The Jetson only uses the network
+  connections that exist when the launch starts, so if the cable came later it hears RViz but never answers. Restart
+  the launch with the cable in (`sudo systemctl restart navigoat-jetson1` on the Jetson; not a reboot, ~30 s).
+  Check from the laptop, with the export above: `ros2 topic list --no-daemon --spin-time 5` lists ~60 topics, not 2.
 - **Wi-Fi instead of the cable**: `ssh navigoat@<address>` (`hostname -I` on the Jetson), and for RViz
   `unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_STATIC_PEERS=<address>`. Use a phone hotspot on 5 GHz (campus
   Wi-Fi blocks devices from reaching each other) and untick the lidar cloud and `/cloud_map`.
@@ -120,7 +133,7 @@ Always give `echo` the type: on a busy Jetson looking it up fails with `Could no
 | Symptom | Likely cause |
 | --- | --- |
 | Base never connects (`SYNC failed`) | base off, battery low (red light) or stuck: switch it off and on |
-| RViz empty | base not connected yet, laptop not sourced, or wrong network settings: restart RViz |
+| RViz empty | base not connected yet, laptop not sourced, wrong network settings, or the cable was plugged in after the launch started: restart the launch ([RViz on the laptop](#rviz-on-the-laptop)) |
 | "Action server is inactive" | Nav2 switched itself off: restart the launch |
 | No path | wrong pose (2D Pose Estimate) or a noisy map (re-map with `filter:=object`) |
 | Base and lidar both fail | a second launch is running: `pgrep -af "ros2 launch"`, stop the extra one |

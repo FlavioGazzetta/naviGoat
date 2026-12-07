@@ -117,8 +117,8 @@ controller_server:
       batch_size: 1000         # trajectories per cycle (sim: 2000). If the log says the control loop misses its
                                # rate, try 600, or controller_frequency 15
       iteration_count: 1
-      vx_max: 0.5              # m/s top speed (RPP was 0.3). The velocity smoother also caps at 0.5: raise both
-                               # together, the Pioneer tops out at ~0.7
+      vx_max: 0.7              # m/s top speed (was 0.5, it felt slow). Two more caps: the velocity smoother below
+                               # and the base driver (max_xspeed in bringup/launch/base.launch.py). Change all three
       vx_min: 0.0              # never reverses while driving: the person on the handle is behind. Recovery backs up
       vy_max: 0.5              # unused with DiffDrive
       wz_max: 1.9
@@ -223,7 +223,7 @@ controller_server:
       rotate_to_goal_heading: true          # was false: at the goal, turn on the spot to its heading. Only matters
                                             # with precise_goal_checker (RViz goals); position-only goals end first
       # regulated pure pursuit
-      desired_linear_vel: 0.5               # m/s (was 0.3): faster guiding pace, same as MPPI's vx_max
+      desired_linear_vel: 0.7               # m/s (was 0.5): same as MPPI's vx_max, so the two compare fairly
       lookahead_dist: 0.6
       min_lookahead_dist: 0.3
       max_lookahead_dist: 0.9
@@ -635,7 +635,7 @@ velocity_smoother:
     stamp_smoothed_velocity_with_smoothing_time: False
     scale_velocities: False
     feedback: "OPEN_LOOP"
-    max_velocity: [0.5, 0.0, 2.0]
+    max_velocity: [0.7, 0.0, 2.0]     # m/s forward (was 0.5): same as MPPI's vx_max
     min_velocity: [-0.5, 0.0, -2.0]
     max_accel: [2.5, 0.0, 3.2]
     max_decel: [-2.5, 0.0, -3.2]
