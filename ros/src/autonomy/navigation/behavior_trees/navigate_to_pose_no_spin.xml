@@ -8,8 +8,9 @@
 
   Replans twice a second, and a new goal interrupts the waiting.
 
-  FollowPath uses precise_goal_checker: the goal's heading counts, so RViz's 2D Goal Pose can also turn the robot
-  on the spot. places_node sends its goals with navigate_to_pose_position_only.xml instead.
+  FollowPath uses precise_goal_checker: the goal's heading counts, so the robot turns on the spot to it at the end.
+  Not used since AF: every goal is position-only (navigate_to_pose_position_only.xml). Kept to switch back to, in
+  BT_REWRITES in navigation_robot.launch.py.
 -->
 <root BTCPP_format="4" main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">

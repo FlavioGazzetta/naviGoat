@@ -11,9 +11,10 @@ vibrations.
 
 - **Planner**: State Lattice, with the real footprint, so it won't aim for gaps the robot can't fit. Replans when the
   path is blocked, the goal changes, or every 5 s. Voice and place goals arrive facing whichever way is natural
-  (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there. 2D Goal Pose goals do the
-  same, then turn on the spot to the arrow's heading.
-- **Controller**: MPPI, turns while driving, 0.7 m/s, never reverses. If it gets stuck it backs up 20 cm once.
+  (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there. 2D Goal Pose goals too:
+  the arrow's direction is ignored, so the robot doesn't turn on the spot at the end.
+- **Controller**: MPPI, turns while driving, 0.7 m/s, never reverses. When the path is behind it (a dead end), it
+  first turns on the spot towards it. If it gets stuck it backs up 20 cm once.
 - **Obstacles** (lidar and camera) are in both costmaps, so the path goes round things that aren't on the map. They
   fade about 1 s after they're last seen.
 - **People** (social layer, in both costmaps). Only the person blocks, so in a corridor the robot still gets through:
@@ -79,7 +80,7 @@ rviz2 -d ros/src/autonomy/navigation/config/robot.rviz
   `unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_STATIC_PEERS=<address>`. Use a phone hotspot on 5 GHz (campus
   Wi-Fi blocks devices from reaching each other) and untick the lidar cloud and `/cloud_map`.
 - **Firewall**, once per network: `sudo ufw allow from 192.168.55.0/24` (cable) or `sudo ufw allow from <address>`.
-- **2D Pose Estimate**: where the robot is. **2D Goal Pose**: a goal, heading kept. **Publish Point**: a test person.
+- **2D Pose Estimate**: where the robot is. **2D Goal Pose**: a goal (only the position counts). **Publish Point**: a test person.
 
 ## Run parts on their own
 

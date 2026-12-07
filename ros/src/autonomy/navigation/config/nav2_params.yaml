@@ -90,28 +90,43 @@ controller_server:
       required_movement_angle: 0.5  # rad, about 30 degrees
       movement_time_allowance: 10.0
     # Goal checker parameters
-    # precise_goal_checker: the default trees, so goals from RViz's 2D Goal Pose. The heading counts, so a goal can also
-    # just turn the robot on the spot
+    # precise_goal_checker: the heading counts, so the robot turns on the spot to it at the end. Only used by
+    # navigate_to_pose_no_spin.xml and the through-poses tree, which aren't the default since AF
     precise_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
       yaw_goal_tolerance: 0.25
-    # general_goal_checker: places_node's goals (voice, saved places, objects, points), which it sends with
-    # behavior_trees/navigate_to_pose_position_only.xml. Positions only: a heading difference is at most pi, so 3.15
-    # accepts any direction and the robot arrives in whatever direction is convenient (voice can't ask for one)
+    # general_goal_checker: every goal (behavior_trees/navigate_to_pose_position_only.xml, the default tree since AF).
+    # Positions only: a heading difference is at most pi, so 3.15 accepts any direction and the robot arrives in
+    # whatever direction is convenient, without turning on the spot at the end
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25  # m: "arrived" = this close to the end of the path
       yaw_goal_tolerance: 3.15
     # MPPI (Q, 2026-12-06): samples ~1000 short trajectories 20 times a second and drives the best one. So it turns
-    # while it drives, steers around things that are only in the local costmap (the planner's map has no live
-    # obstacles, which is why RPP got stuck: it can only stop), and slows near obstacles by itself. The critic weights
-    # are the ones tuned in sim (the old nav2_sim_params.yaml), except two that need Hybrid-A*'s path headings: Smac 2D's paths
-    # have none, so PathAlign follows the points only and PathAngle just prefers facing along the path.
+    # while it drives, steers around things that are only in the local costmap (RPP can only stop for them), and slows
+    # near obstacles by itself. The critic weights are the ones tuned in sim (the old nav2_sim_params.yaml), except two
+    # that need Hybrid-A*'s path headings: Smac 2D's paths have none, so PathAlign follows the points only and
+    # PathAngle just prefers facing along the path.
     FollowPath:
-      plugin: "nav2_mppi_controller::MPPIController"
+      # The rotation shim in front of MPPI (AG, 2026-12-07). When a new path points more than 90 deg away from where
+      # the robot faces (a dead end, or a goal behind it), the shim turns on the spot towards it, always the shorter way,
+      # until it's within ~30 deg, then MPPI drives. MPPI alone dithered there: turning left or right looked as good, and
+      # its average of the two was ~0 (it asked for -0.26..+0.16 rad/s, the wheels just wiggled), until it gave up after
+      # 10 s ("Failed to make progress"). Bends under 90 deg stay MPPI's, curving while it drives. If the turn would hit
+      # something, the shim hands over to MPPI straight away
+      plugin: "nav2_rotation_shim_controller::RotationShimController"
+      primary_controller: "nav2_mppi_controller::MPPIController"
+      angular_dist_threshold: 1.57          # rad: turn on the spot first only if the path points more than 90 deg away
+      angular_disengage_threshold: 0.5      # rad: stop turning once within ~30 deg, then MPPI takes over
+      forward_sampling_distance: 0.5        # m: which point of the path to face
+      rotate_to_heading_angular_vel: 1.0    # rad/s while turning on the spot (the same as RPP's shim, used on the robot)
+      max_angular_accel: 2.0
+      simulate_ahead_time: 1.0              # s: check the turn for collisions this far ahead
+      rotate_to_goal_heading: false         # never turn at the goal (AF)
+      # MPPI's own settings, read by the shim's MPPI under this same name
       time_steps: 40           # x model_dt = 2 s ahead (sim: 56). Lighter for the Jetson
       model_dt: 0.05
       batch_size: 1000         # trajectories per cycle (sim: 2000). If the log says the control loop misses its
@@ -154,8 +169,8 @@ controller_server:
         cost_weight: 5.0
         threshold_to_consider: 1.4
       GoalAngleCritic:
-        enabled: true          # turns to the goal's heading over the last 0.5 m: RViz goals need it
-                               # (precise_goal_checker). places_node's position-only goals end at the position anyway
+        enabled: true          # faces the path's last pose over the last 0.5 m. With position-only goals that's the way
+                               # the robot comes in anyway (the path's end faces its approach), so no turning
         cost_power: 1
         cost_weight: 3.0
         threshold_to_consider: 0.5
@@ -221,7 +236,7 @@ controller_server:
       max_angular_accel: 2.0
       simulate_ahead_time: 1.0              # check the turn for collisions this far ahead
       rotate_to_goal_heading: true          # was false: at the goal, turn on the spot to its heading. Only matters
-                                            # with precise_goal_checker (RViz goals); position-only goals end first
+                                            # with precise_goal_checker, not the default since AF: goals end first
       # regulated pure pursuit
       desired_linear_vel: 0.7               # m/s (was 0.5): same as MPPI's vx_max, so the two compare fairly
       lookahead_dist: 0.6

@@ -79,7 +79,7 @@ def launch_navigation(context):
 def generate_launch_description():
     # the same behaviour trees as the robot (no spinning when stuck, keep a valid path...)
     nav2_params = RewrittenYaml(source_file=sim_nav2_params(), param_rewrites={
-        'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': os.path.join(BT_DIR, 'navigate_to_pose_no_spin.xml'),
+        'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': os.path.join(BT_DIR, 'navigate_to_pose_position_only.xml'),
         'bt_navigator.ros__parameters.default_nav_through_poses_bt_xml': os.path.join(BT_DIR, 'navigate_through_poses_no_spin.xml'),
     })
 
