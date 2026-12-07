@@ -15,12 +15,16 @@
     failed_topic         /middleman/failed    in   the robot gave up on a location, object or GPS request: the text is the reason,
                                                    ready to be spoken; it is said and the mode goes back to idle
     save_place_topic     /navigation/save_place  out  the name from "remember this place as X"; navigation saves the robot's position under it
+    forget_place_topic   /navigation/forget_place  out  the saved place from "forget the X", or the one the robot is at from "forget this place"; navigation deletes it
+    places_markers_topic /navigation/places_markers  in  navigation's RViz arrows for the saved places (latched): where each one is, for "forget this place"
     use_map_topic        /navigation/use_map     out  the map's name from "start a new map (called X)" or "switch to the X map", for navigation's map_manager
     gps_here_topic       /gps/here               out  the place from "GPS, I'm at X", tidied by Claude; the GPS layer starts its routes there when it has no fix
     maps_topic           /navigation/maps     in   JSON list of the maps navigation has (latched): the names "switch to the X map" understands
     places_topic         /navigation/places   in   JSON list of the names navigation has saved (latched): understood like the catalog's places
 
 Every topic name above is a ROS parameter (the name in the first column, the default in the second), and so is use_qwen.
+"Forget this place" also reads the robot's position from TF: map_frame (map) to base_frame (base_link), and forgets the
+nearest saved place within forget_radius (1.5 m). These three are ROS parameters too.
 
 Modes other than perception read /middleman/mode, including the following camera-test runner.
 Goal modes end when the robot publishes /middleman/done, or /middleman/failed when it gives up. Following and manual
@@ -35,7 +39,7 @@ import re
 import threading
 import uuid
 
-from middleman import DESCRIBE, Middleman, Mode, qwen_interpreter
+from middleman import DESCRIBE, FORGET_RADIUS, HERE, Middleman, Mode, forget_here, qwen_interpreter
 
 # The modes that drive to a goal, so they can end in /middleman/done or /middleman/failed
 GOAL_MODES = (Mode.LOCATION, Mode.OBJECT, Mode.GPS)
@@ -47,7 +51,7 @@ TOPICS = {
     'speech_topic': '/speech/text', 'response_topic': '/pete/response', 'middleman_mode_topic': '/middleman/mode',
     'heard_topic': '/middleman/heard', 'mode_topic': '/mode', 'goal_topic': '/goal', 'status_topic': '/object_status',
     'description_topic': '/scene_description', 'done_topic': '/middleman/done', 'failed_topic': '/middleman/failed',
-    'save_place_topic': '/navigation/save_place', 'use_map_topic': '/navigation/use_map', 'maps_topic': '/navigation/maps', 'gps_here_topic': '/gps/here', 'places_topic': '/navigation/places',
+    'save_place_topic': '/navigation/save_place', 'forget_place_topic': '/navigation/forget_place', 'places_markers_topic': '/navigation/places_markers','use_map_topic': '/navigation/use_map', 'maps_topic': '/navigation/maps', 'gps_here_topic': '/gps/here', 'places_topic': '/navigation/places',
     'following_status_topic': '/person_following/status'}
 
 CANNOT_ANSWER = "Sorry, I can only describe what is in front of me."
@@ -95,18 +99,23 @@ def main():
     from rclpy.callback_groups import ReentrantCallbackGroup
     from rclpy.executors import MultiThreadedExecutor
     from rclpy.qos import DurabilityPolicy, QoSProfile
+    from rclpy.time import Time
     from std_msgs.msg import String
+    from visualization_msgs.msg import Marker, MarkerArray
 
     rclpy.init()
     node = rclpy.create_node('middleman')
     param = lambda name, default: node.declare_parameter(name, default).value
     topic = {name: param(name, default) for name, default in TOPICS.items()}
     use_qwen = param('use_qwen', False)  # let Qwen (through Ollama) match a need like "I'm hungry" to a known place
+    map_frame, base_frame = param('map_frame', 'map'), param('base_frame', 'base_link')  # the robot's position, for "forget this place"
+    forget_radius = param('forget_radius', FORGET_RADIUS)
 
     response_pub = node.create_publisher(String, topic['response_topic'], 10)
     mode_pub = node.create_publisher(String, topic['middleman_mode_topic'], 10)
     ack_pub = node.create_publisher(String, topic['heard_topic'], 10)
     save_place_pub = node.create_publisher(String, topic['save_place_topic'], 10)
+    forget_place_pub = node.create_publisher(String, topic['forget_place_topic'], 10)
     use_map_pub = node.create_publisher(String, topic['use_map_topic'], 10)
     gps_here_pub = node.create_publisher(String, topic['gps_here_topic'], 10)
     perception = {name: node.create_publisher(String, topic[name], 10) for name in ('mode_topic', 'goal_topic')}
@@ -143,6 +152,12 @@ def main():
                     response_pub.publish(String(data=CANNOT_ANSWER))
             if decision.save_place:
                 save_place_pub.publish(String(data=decision.save_place))
+            if decision.forget_place == HERE:  # "forget this place": the nearest saved place, by name, or why there is none
+                name, decision.reply = forget_here(robot_position(), dict(place_positions), forget_radius)
+                if name:
+                    forget_place_pub.publish(String(data=name))
+            elif decision.forget_place:
+                forget_place_pub.publish(String(data=decision.forget_place))
             if decision.gps_here:
                 gps_here_pub.publish(String(data=place_name(decision.gps_here)))
             if decision.stop:
@@ -217,6 +232,37 @@ def main():
         middleman.set_saved_places(names)
         node.get_logger().info(f'Saved places: {", ".join(names) or "none"}.')
 
+    # Where navigation's saved places are, {name: (x, y)} on the map, read from its RViz markers: each place has a
+    # text marker with its name at its position. The whole list comes every time, after a DELETEALL.
+    place_positions = {}
+
+    def on_place_markers(msg):
+        nonlocal place_positions
+        positions = {}
+        for marker in msg.markers:
+            if marker.ns == 'places' and marker.type == Marker.TEXT_VIEW_FACING and marker.text:
+                positions[marker.text] = (marker.pose.position.x, marker.pose.position.y)
+        place_positions = positions  # swapped in whole, so a request being handled never sees half a list
+
+    # The robot's position on the map, from TF. None if TF has no map yet (localisation not running).
+    tf_buffer = None
+    try:
+        from tf2_ros import Buffer, TransformListener
+        tf_buffer = Buffer()
+        tf_listener = TransformListener(tf_buffer, node)  # noqa: F841 (kept alive: it fills the buffer)
+    except ImportError:
+        node.get_logger().warning('tf2_ros is missing: "forget this place" cannot tell where the robot is.')
+
+    def robot_position():
+        if tf_buffer is None:
+            return None
+        try:
+            t = tf_buffer.lookup_transform(map_frame, base_frame, Time())  # Time() = the latest
+        except Exception as e:  # TF raises several kinds: no map frame yet, too old, not connected
+            node.get_logger().info(f'No robot position for "forget this place": {e}')
+            return None
+        return t.transform.translation.x, t.transform.translation.y
+
     def on_maps(msg):
         """navigation's maps, a JSON list of names."""
         try:
@@ -242,6 +288,8 @@ def main():
                              callback_group=group)
     node.create_subscription(String, topic['maps_topic'], on_maps, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
                              callback_group=group)
+    node.create_subscription(MarkerArray, topic['places_markers_topic'], on_place_markers,
+                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL), callback_group=group)
     import llm
     if not interpreter:
         model = 'off (rules only)'

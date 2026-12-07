@@ -161,6 +161,87 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(classify('pete remember my location as the lab').save_place, 'lab')
         self.assertEqual(classify('pete save here as the lab and then take me home').reply, 'One at a time.')
 
+    def test_forget_this_place_forgets_the_one_the_robot_is_at(self):
+        for text in ('forget this place', 'pete forget this place', 'Pete, forget this location.', 'forget here',
+                     'delete this spot', 'remove my current location', 'forget where i am', 'please forget this place'):
+            with self.subTest(text):
+                decision = classify(text)
+                self.assertEqual((decision.mode, decision.forget_place, decision.save_place), (None, middleman.HERE, ''))
+                self.assertEqual(decision.reply, 'Forgetting this place.')
+
+    def test_forget_a_place_by_name(self):
+        bot = Middleman()
+        bot.set_saved_places(['balcony', 'study'])
+        for text, name in (('forget the balcony', 'balcony'), ('pete forget about the study', 'study'),
+                           ('forget the place called the balcony', 'balcony'), ('delete the location named study', 'study'),
+                           ('delete the balcony', 'balcony')):
+            with self.subTest(text):
+                decision = bot.handle(text)
+                self.assertEqual((decision.mode, decision.forget_place), (None, name))
+                self.assertEqual(decision.reply, f'Forgetting {name}.')
+        self.assertEqual(bot.mode, Mode.IDLE)
+
+    def test_forget_an_unknown_place_says_so_without_asking_navigation(self):
+        for text in ('forget the attic', 'forget the place called the attic'):
+            with self.subTest(text):
+                decision = classify(text)
+                self.assertEqual((decision.mode, decision.forget_place), (None, ''))
+                self.assertEqual(decision.reply, "I don't have a saved place called attic.")
+
+    def test_forget_a_catalog_place_that_was_never_saved_is_turned_down(self):
+        bot = Middleman()
+        bot.set_saved_places(['balcony'])
+        decision = bot.handle('forget the bathroom')  # in catalog.py, but navigation never saved it
+        self.assertEqual((decision.forget_place, decision.reply), ('', "I don't have a saved place called bathroom."))
+        bot.set_saved_places(['balcony', 'bathroom'])  # saved by voice under the same name: now it can go
+        self.assertEqual(bot.handle('forget the bathroom').forget_place, 'bathroom')
+
+    def test_forget_here_picks_the_nearest_saved_place(self):
+        places = {'kitchen': (1.2, 2.0), 'study': (1.0, 5.0), 'balcony': (9.0, 9.5)}
+        self.assertEqual(middleman.forget_here((1.0, 2.0), places), ('kitchen', 'Forgetting kitchen.'))
+        self.assertEqual(middleman.forget_here((1.0, 4.0), places), ('study', 'Forgetting study.'))
+        self.assertEqual(middleman.forget_here((1.0, 0.0), places),
+                         ('', "There's no saved place here. The nearest is kitchen, 2 metres away."))
+        self.assertEqual(middleman.forget_here((1.0, 2.0), {}), ('', "I don't have any saved places."))
+        self.assertEqual(middleman.forget_here(None, places)[0], '')
+        self.assertIn("don't know where I am", middleman.forget_here(None, places)[1])
+
+    def test_forget_does_not_swallow_a_request_said_after_it(self):
+        decision = classify('forget about the kitchen take me to the bathroom')
+        self.assertEqual((decision.mode, decision.target, decision.forget_place), (Mode.LOCATION, 'bathroom', ''))
+
+    def test_forget_while_on_a_trip_keeps_the_trip(self):
+        bot = Middleman()
+        bot.set_saved_places(['balcony'])
+        bot.handle('take me to the bathroom')
+        decision = bot.handle('forget the balcony')
+        self.assertEqual((decision.forget_place, bot.mode, bot.current.target), ('balcony', Mode.LOCATION, 'bathroom'))
+
+    def test_forget_is_not_set_off_by_other_requests(self):
+        for text in ('forget it', 'pete forget it', 'forget about it', 'forget that', 'forget this',
+                     "don't forget the balcony", 'never forget this place', 'remove the chair',
+                     'take me to the kitchen', 'remember this place as the lab'):
+            with self.subTest(text):
+                self.assertEqual(classify(text, middleman.LOCATIONS + ['balcony']).forget_place, '')
+
+    def test_forgetting_what_was_said_is_not_an_unknown_place(self):
+        for text in ('pete forget what i said', 'pete forget the last thing', 'forget what you just heard',
+                     'forget my last request', 'forget all that'):
+            with self.subTest(text):
+                decision = classify(text)
+                self.assertTrue(decision is None or ("saved place" not in decision.reply and not decision.forget_place))
+        self.assertEqual(classify('forget the attic').reply, "I don't have a saved place called attic.")  # still a place
+
+    def test_forget_the_place_called_needs_a_name(self):
+        decision = classify('forget the place called')
+        self.assertEqual(decision.forget_place, '')
+        self.assertIn('Which place should I forget', decision.reply)
+
+    def test_a_place_cannot_be_saved_as_here(self):
+        decision = classify('remember this place as here')
+        self.assertEqual(decision.save_place, '')
+        self.assertIn('call this place', decision.reply)
+
     def test_the_language_model_is_told_the_saved_places(self):
         import json, io
         sent = []
