@@ -11,7 +11,7 @@ people:
   # A: someone standing alone on the start -> desk -> door diagonal: the robot goes around them, with room on both sides
   #    (nobody between them and the box at (2, 1)).
   - {x: 1.2, y: -2.1}
-  # B: someone standing alone on the door <-> desk diagonal: the robot leaves them about 1 m.
+  # B: someone standing alone on the door <-> desk diagonal: the robot leaves them about 1.3 m.
   - {x: -1.75, y: 1.5}
   # C: two people talking 2.0 m apart, across the desk -> chair line (y ~ -3.3). The robot would fit through the gap,
   #    but the group rule (group_distance 2.2 m) makes it go around them instead.

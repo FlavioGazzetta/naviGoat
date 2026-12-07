@@ -10,7 +10,9 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="2.0">
+        <!-- 5 times a second: is the path still free? (it only plans again when it isn't, or it's 5 s old).
+             Was 2: a walker's cyan strip could sit on the path for half a second before anything happened -->
+        <RateController hz="5.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
             <!-- keep the current path while it's still valid (R): plan again only when it's blocked (e.g. a person
                  stepped onto it), the goal changed, or it's 5 s old. Planning twice a second made the path swap sides

@@ -7,6 +7,29 @@ vibrations.
 
 ![GIF to record in RViz: mapping the lab with the keyboard, the map growing as the robot drives](../../../../assets/mapping_lab.gif)
 
+## How it works
+
+- **Planner**: State Lattice, with the real footprint, so it won't aim for gaps the robot can't fit. Replans when the
+  path is blocked, the goal changes, or every 5 s. Voice and place goals arrive facing whichever way is natural
+  (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there. 2D Goal Pose goals do the
+  same, then turn on the spot to the arrow's heading.
+- **Controller**: MPPI, turns while driving, 0.5 m/s, never reverses. If it gets stuck it backs up 20 cm once.
+- **People** (social layer, in both costmaps). Only the person blocks, so in a corridor the robot still gets through:
+
+  | Rule | Cost |
+  | --- | --- |
+  | The person | lethal within 0.3 m |
+  | Personal space | fades out over 1.3 m (the path keeps ~1.3 m when there's room), further in front of a walker |
+  | Walkers (over 0.25 m/s) | a 0.85 m disc just under lethal (cyan): kept well clear, never a wall |
+  | Two people within 2.2 m of each other | the space between them, worth a ~4 m detour |
+  | Where walkers are going | where they'll be in the next 4 s, just under lethal too, with a thin lethal line down the middle for the planner: the robot plans again as soon as it crosses the path |
+
+- **Vibrations** (`[side, strength]`, side 0 left, 1 right): the handle gets the next turn on the path within 2 m, the
+  wristband the closest person within 2 m (255 at 0.5 m).
+- **Places** are kept next to their map (`lab.db` → `lab_places.yaml`).
+
+![GIF to record in RViz: real people from the camera (blue cylinders) with their cost around them, the robot going around them](../../../../assets/people.gif)
+
 ## Start it on Jetson 1
 
 Laptop plugged into the Jetson's USB-C port:
@@ -77,27 +100,6 @@ ros2 topic echo /people navigoat_msgs/msg/People --no-daemon
 ros2 topic echo /wristband/vibration std_msgs/msg/UInt8MultiArray --no-daemon --field data
 ```
 Always give `echo` the type: on a busy Jetson looking it up fails with `Could not determine the type`.
-
-## How it works
-
-- **Planner**: State Lattice, with the real footprint, so it won't aim for gaps the robot can't fit. Replans when the
-  path is blocked, the goal changes, or every 5 s. Voice and place goals arrive facing whichever way is natural
-  (within 0.25 m), and within 1 m the robot just turns towards the goal and drives there.
-- **Controller**: MPPI, turns while driving, 0.5 m/s, never reverses. If it gets stuck it backs up 20 cm once.
-- **People** (social layer, in both costmaps). Only the person blocks, so in a corridor the robot still gets through:
-
-  | Rule | Cost |
-  | --- | --- |
-  | The person | lethal within 0.3 m |
-  | Personal space | fades out over 1 m, further in front of a walker |
-  | Two people within 2.2 m of each other | the space between them, worth a ~2 m detour |
-  | Walkers | where they'll be in the next 2 s |
-
-- **Vibrations** (`[side, strength]`, side 0 left, 1 right): the handle gets the next turn on the path within 2 m, the
-  wristband the closest person within 2 m (255 at 0.5 m).
-- **Places** are kept next to their map (`lab.db` → `lab_places.yaml`).
-
-![GIF to record in RViz: real people from the camera (blue cylinders) with their cost around them, the robot going around them](../../../../assets/people.gif)
 
 ## Topics
 

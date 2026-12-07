@@ -17,22 +17,48 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="2.0">
+        <!-- 5 times a second: is the path still free? (it only plans again when it isn't, or it's 5 s old).
+             Was 2: a walker's cyan strip could sit on the path for half a second before anything happened -->
+        <RateController hz="5.0">
           <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <!-- keep the current path while it's still valid (R): plan again only when it's blocked (e.g. a person
-                 stepped onto it), the goal changed, or it's 5 s old. Planning twice a second made the path swap sides
-                 around obstacles, and the robot hesitated between them -->
-            <Fallback name="KeepValidPath">
-              <ReactiveSequence>
-                <Inverter>
-                  <PathExpiringTimer seconds="5" path="{path}"/>
-                </Inverter>
-                <Inverter>
-                  <GlobalUpdatedGoal/>
-                </Inverter>
-                <IsPathValid path="{path}"/>
-              </ReactiveSequence>
-              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <!-- the Lattice planner plans the heading as part of the path, and its curves are at least 0.5 m in radius
+                 and only go forwards. So when the goal's heading isn't the way the path comes in, it loops round just
+                 before the goal (in sim: 2.5-3.5 m of path for a goal 0.1-0.8 m away). Instead: drive in the natural
+                 way, and turn to the heading at the end (W) -->
+            <Fallback name="PlanNearOrFar">
+              <!-- within 1 m of the goal: a 2D path straight there, planned again every half second. Its last pose has
+                   the goal's heading (GridBased2D keeps it), so the controller drives there and then turns on the
+                   spot to it. Before KeepValidPath, so it takes over as soon as the robot is this close -->
+              <Sequence name="CloseToGoal">
+                <GetCurrentPose current_pose="{robot_pose}"/>
+                <ArePosesNear ref_pose="{robot_pose}" target_pose="{goal}" tolerance="1.0"/>
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased2D" error_code_id="{compute_path_error_code}"/>
+              </Sequence>
+              <!-- further away: keep the current path while it's still valid (R): plan again only when it's blocked
+                   (e.g. a person stepped onto it), the goal changed, or it's 5 s old. Planning twice a second made the
+                   path swap sides around obstacles, and the robot hesitated between them -->
+              <Fallback name="KeepValidPath">
+                <ReactiveSequence>
+                  <Inverter>
+                    <PathExpiringTimer seconds="5" path="{path}"/>
+                  </Inverter>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <IsPathValid path="{path}"/>
+                </ReactiveSequence>
+                <!-- like the position-only tree: a quick 2D path first (ArrivalHeading, its last pose faces the way it
+                     comes in), then the real path to that spot, arriving that way. The goal's own heading comes in the
+                     last metre, above. If that fails, plan to the goal as it was sent -->
+                <Fallback name="PlanArrivingNaturally">
+                  <Sequence>
+                    <ComputePathToPose goal="{goal}" path="{arrival_path}" planner_id="ArrivalHeading"/>
+                    <GetPoseFromPath path="{arrival_path}" index="-1" pose="{arrival_goal}"/>
+                    <ComputePathToPose goal="{arrival_goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                  </Sequence>
+                  <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                </Fallback>
+              </Fallback>
             </Fallback>
             <Sequence>
               <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>

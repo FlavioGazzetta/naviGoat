@@ -88,6 +88,26 @@ By voice: "Pete, remember this place as the kitchen", "Pete, take me to the kitc
 
 Jetson 1 starts `jetson1_navigation.launch.py` at boot once its service is installed: [bringup README](ros/src/bringup/README.md#at-boot). Not tried on the Jetson yet.
 
+Install it once, from the laptop plugged into Jetson 1 (it asks for the Jetson's password):
+```bash
+ssh -t navigoat@192.168.55.1 'sudo ~/naviGoat/ros/src/bringup/autostart/install.sh'
+```
+
+To run things by hand (your own `docker run` and launches), stop it first. From the laptop:
+```bash
+ssh -t navigoat@192.168.55.1 'sudo systemctl stop navigoat-jetson1'            # like Ctrl+C: the map is saved, ~15 s
+ssh -t navigoat@192.168.55.1 'sudo systemctl start navigoat-jetson1'           # back on (or reboot)
+ssh -t navigoat@192.168.55.1 'sudo systemctl restart navigoat-jetson1'         # e.g. the base was off at boot
+ssh -t navigoat@192.168.55.1 'sudo systemctl disable --now navigoat-jetson1'   # off, even after a reboot
+ssh navigoat@192.168.55.1 'journalctl -u navigoat-jetson1 -f'                  # its output
+```
+Already on the Jetson: the same without `ssh -t navigoat@192.168.55.1` and the quotes. Over Wi-Fi, the Jetson's address
+instead of `192.168.55.1`. `enable --now` turns the autostart back on.
+
+Stop it with `systemctl`, not `docker stop`, or systemd may restart it. While it runs, `docker exec -it navigoat-dev bash`
+is fine for looking at topics, just don't start a second launch. "Name already in use" on your `docker run` means it's
+still running.
+
 ## More
 
 Each part, and who did it:

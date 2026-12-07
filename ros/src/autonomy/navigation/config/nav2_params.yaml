@@ -273,18 +273,28 @@ local_costmap:
         plugin: "social_layer::SocialLayer"
         people_topic: /people
         person_radius: 0.3          # m, lethal: the person themselves (the inflation layer adds the robot's size)
-        personal_space: 1.0         # m, where a person's cost has faded to 0
-        personal_space_cost: 150    # cost just outside person_radius. Under 253, so it is avoided but never blocks
+        walker_core: 0.85           # m, around someone walking (over min_speed 0.25 m/s) a disc at 253 (cyan in
+                                    # RViz, just under lethal): they can turn or speed up any moment. Not lethal, so
+                                    # the robot never gets stuck next to one, but MPPI keeps well out of it (Z)
+        personal_space: 1.3         # m, where a person's cost has faded to 0. Stays high through the middle (half
+                                    # of it 70% of the way out). The path keeps ~1.3 m from someone when there's
+                                    # room (was 1.0 m and fading fast: 1.0 m, like from a chair, X)
+        personal_space_cost: 252    # cost just outside person_radius, the most that isn't a wall: avoided but never
+                                    # blocks. Was 200 (Z)
         motion_stretch: 1.0         # m more personal space ahead of someone walking, per m/s
         group_distance: 2.2         # m, two people closer than this are together. Below ~1.9 m personal space alone
-                                    # already keeps the robot out of the gap, so this rule matters from ~1.9 m to here
+                                    # already kept the robot out of the gap (measured with the old 1.0 m personal
+                                    # space, more now), so this rule matters from there to here
         group_cost: 252             # all of the space between two people together (the circle with them on its edge):
-                                    # the most that isn't a wall, worth a ~2 m detour. 220 on a 0.6 m strip was cut
-                                    # through once the paths got straighter (P, R)
+                                    # the most that isn't a wall (what it's worth to the planner: global costmap, Y).
+                                    # 220 on a 0.6 m strip was cut through once the paths got straighter (P, R)
         ignore_radius: 0.6          # m, people this close to the robot are left out (the person holding the handle)
-        prediction_time: 2.0        # s, how far ahead a walker's path is predicted (0 switches that rule off)
+        prediction_time: 4.0        # s, how far ahead a walker's path is predicted (0 switches that rule off). Was 2:
+                                    # at 0.5 m/s that's a 1 m strip fading to nothing, too short to change the path (W)
         prediction_width: 1.0       # m, width of the predicted path
-        prediction_cost: 200        # cost right in front of a walker, fading to 0 at the end of their predicted path
+        prediction_cost: 253        # the whole strip, cyan in RViz (just under lethal): MPPI keeps out of it. At
+                                    # 200 fading to 0 the robot drove into the walker's way. Not a wall (Z)
+        prediction_line: false      # no lethal line here: MPPI only needs the cyan, and a line would be a wall to it
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         # cost = 252 * exp(-5 * (distance - 0.26)). The radius is where that has faded to ~17, so there is no cliff at
@@ -380,18 +390,34 @@ global_costmap:
         plugin: "social_layer::SocialLayer"
         people_topic: /people
         person_radius: 0.3          # m, lethal: the person themselves (the inflation layer adds the robot's size)
-        personal_space: 1.0         # m, where a person's cost has faded to 0
-        personal_space_cost: 150    # cost just outside person_radius. Under 253, so it is avoided but never blocks
+        walker_core: 0.85           # m, around someone walking (over min_speed 0.25 m/s) a disc at 253 (cyan in
+                                    # RViz, just under lethal): they can turn or speed up any moment. Not lethal, so
+                                    # the robot never gets stuck next to one, but MPPI keeps well out of it (Z)
+        personal_space: 1.3         # m, where a person's cost has faded to 0. Stays high through the middle (half
+                                    # of it 70% of the way out). The path keeps ~1.3 m from someone when there's
+                                    # room (was 1.0 m and fading fast: 1.0 m, like from a chair, X)
+        personal_space_cost: 252    # cost just outside person_radius, the most that isn't a wall: avoided but never
+                                    # blocks. With the planner's cost_penalty 2.0 that's 3x the length near someone.
+                                    # At 100 (Y) the path squeezed between a person and a wall (0.9 m from them)
+                                    # rather than go round; at 252 it goes round and keeps 1.3 m (Z)
         motion_stretch: 1.0         # m more personal space ahead of someone walking, per m/s
         group_distance: 2.2         # m, two people closer than this are together. Below ~1.9 m personal space alone
-                                    # already keeps the robot out of the gap, so this rule matters from ~1.9 m to here
+                                    # already kept the robot out of the gap (measured with the old 1.0 m personal
+                                    # space, more now), so this rule matters from there to here
         group_cost: 252             # all of the space between two people together (the circle with them on its edge):
-                                    # the most that isn't a wall, worth a ~2 m detour. 220 on a 0.6 m strip was cut
-                                    # through once the paths got straighter (P, R)
+                                    # the most that isn't a wall. With the planner's cost_penalty 2.0 each metre of
+                                    # it counts 3 m, worth a ~4 m detour across a 2 m gap (Y). At 1.0 it was ~2 m and
+                                    # the robot drove between two people when going round them cost more
         ignore_radius: 0.6          # m, people this close to the robot are left out (the person holding the handle)
-        prediction_time: 2.0        # s, how far ahead a walker's path is predicted (0 switches that rule off)
+        prediction_time: 4.0        # s, how far ahead a walker's path is predicted (0 switches that rule off). Was 2:
+                                    # at 0.5 m/s that's a 1 m strip fading to nothing, too short to change the path (W)
         prediction_width: 1.0       # m, width of the predicted path
-        prediction_cost: 200        # cost right in front of a walker, fading to 0 at the end of their predicted path
+        prediction_cost: 253        # the whole strip, cyan in RViz (just under lethal): the planner won't put the
+                                    # robot's centre on it. At 200 fading to 0 the robot drove into the walker's way (Z)
+        prediction_line: true       # a thin lethal line down the strip's middle, so Nav2 plans again as soon as it
+                                    # crosses the path: its path check only reacts to lethal under the robot's outline,
+                                    # cyan alone was ignored until the walker themselves reached the path (AB)
+        prediction_line_width: 0.15 # m, how wide that line is (was 1.5 cells, ~7.5 cm)
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -423,8 +449,10 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         # was 3.0 / 0.6: that cut off at cost ~91 -> 0 and kept paths far from walls. 5.0 / 0.9 is cheaper close to
         # walls (passes doorways and furniture more readily), and fades to ~10 at 0.9 m, so a corridor's middle is
-        # still a little cheaper than its sides. Only the footprint blocks
-        cost_scaling_factor: 5.0
+        # still a little cheaper than its sides. Only the footprint blocks.
+        # 6.5 (was 5.0, like the local costmap): the planner weighs costs x2 since Y, and fading faster brings the
+        # walls back to the same price: paths along a wall and past the box are the same as with 1.0 / 5.0 (sim)
+        cost_scaling_factor: 6.5
         inflation_radius: 0.9
       always_send_full_costmap: True
 
@@ -473,7 +501,10 @@ planner_server:
       change_penalty: 0.05
       non_straight_penalty: 1.05
       rotation_penalty: 5.0        # turning on the spot costs extra: only where a curve won't do
-      cost_penalty: 1.0            # default 2.0. Lower = straighter paths, same lesson as P with Smac 2D
+      cost_penalty: 2.0            # how much a cell's cost counts against length: a 252 cell counts 1 + 2 = 3x.
+                                   # Was 1.0 (straighter paths, P), but then the group zone was only worth a ~2 m
+                                   # detour and the robot cut between two people (Y). The planner's costmap halves
+                                   # personal space and makes wall inflation fade faster, so only groups cost more
       retrospective_penalty: 0.015
       lookup_table_size: 20.0
       cache_obstacle_heuristic: false
@@ -510,7 +541,7 @@ planner_server:
     # Lattice always plans to arrive facing the goal's heading, and when the path comes in from another direction it
     # draws a loop just before the goal to turn round. So that tree first asks this one for a quick 2D path, takes
     # the direction its last bit comes in from (use_final_approach_orientation), and gives the Lattice that heading.
-    # cost_travel_multiplier 1.0 = the Lattice's cost_penalty, so both weigh costs the same and take the same way
+    # cost_travel_multiplier 2.0 = the Lattice's cost_penalty, so both weigh costs the same and take the same way
     ArrivalHeading:
       plugin: "nav2_smac_planner::SmacPlanner2D"
       tolerance: 0.5
@@ -520,7 +551,7 @@ planner_server:
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       max_planning_time: 1.0
-      cost_travel_multiplier: 1.0
+      cost_travel_multiplier: 2.0
       use_final_approach_orientation: true
       smoother:
         max_iterations: 1000

@@ -23,8 +23,14 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-LAUNCH_DIR = os.path.dirname(os.path.realpath(__file__))  # bringup/launch
+# where the sources are, ros/src. Started by its path, or from install/ built with --symlink-install, this file really
+# is in ros/src/bringup/launch. A plain colcon build copies it to <workspace>/install/bringup/share/bringup/launch
+# instead (that's how the Jetson's workspace is built), so then the sources are in the workspace install/ is in
+LAUNCH_DIR = os.path.dirname(os.path.realpath(__file__))
 SRC_DIR = os.path.abspath(os.path.join(LAUNCH_DIR, '..', '..'))  # ros/src
+if not os.path.isdir(os.path.join(SRC_DIR, 'autonomy')):
+    workspace = os.path.abspath(os.path.join(LAUNCH_DIR, '..', '..', '..', '..', '..'))  # 5 folders up from launch/
+    SRC_DIR = os.path.join(workspace, 'ros', 'src')
 NAV_LAUNCH = os.path.join(SRC_DIR, 'autonomy', 'navigation', 'navigation_nodes', 'launch', 'navigation_robot.launch.py')
 NODES_DIR = os.path.join(SRC_DIR, 'autonomy', 'navigation', 'navigation_nodes')
 # the maps: one RTAB-Map database per map (lab.db), its places next to it (lab_places.yaml). /workspace/map in the container
