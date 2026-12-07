@@ -27,6 +27,8 @@ All are `std_msgs/String`. Every name is a ROS parameter (the first column), so 
 | `middleman_mode_topic` | `/middleman/mode` | out | JSON `{"mode", "target", "intent", "stop", "request_id"}` for the mode being started (follow, location, object, gps, manual, help, idle) |
 | `following_status_topic` | `/person_following/status` | in | JSON `{"request_id", "state", "event", "target_id"}` from following; matching terminal failures return the mode to idle and are spoken |
 | `save_place_topic` | `/navigation/save_place` | out | the name from "remember this place as the study". Navigation's places_node saves the robot's position under it, and "take me to the study" works afterwards |
+| `use_map_topic` | `/navigation/use_map` | out | the map's name from "start a new map called house" (`map_1`, `map_2` ... without a name) or "switch to the house map". Navigation's map_manager starts or opens it |
+| `maps_topic` | `/navigation/maps` | in | JSON list of the maps navigation has (latched): the names "switch to the house map" understands |
 | `places_topic` | `/navigation/places` | in | JSON list of the names navigation has saved (latched, so earlier runs' places arrive at start). They are understood like the catalog's places, so "take me to the balcony" works after a restart, and the language model is told about them too (by name only, they have no purpose line like the catalog's) |
 | `heard_topic` | `/middleman/heard` | out | a request went to perception and there is no spoken reply: play a beep |
 

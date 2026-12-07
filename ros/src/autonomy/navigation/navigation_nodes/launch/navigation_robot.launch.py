@@ -219,8 +219,13 @@ def generate_launch_description():
                 IncludeLaunchDescription(
                     PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('nav2_bringup'), 'launch', 'navigation_launch.py'])),
                     launch_arguments={'params_file': IfElseSubstitution(camera_obstacles, if_value=depth_nav2_params, else_value=nav2_params),
-                                      'use_sim_time': 'false', 'use_composition': 'False'}.items(),
+                                      'use_sim_time': 'false', 'use_composition': 'False',
+                                      # switched on by nav2_starter.py once the base and RTAB-Map are there: by itself
+                                      # Nav2 gives up after a minute, for good, when the base is switched on later
+                                      'autostart': 'false'}.items(),
                 ),
+                ExecuteProcess(cmd=['python3', os.path.join(SRC_DIR, 'autonomy', 'navigation', 'navigation_nodes', 'nav2_starter.py')],
+                               output='screen'),
             ],
         ),
         # and our nodes

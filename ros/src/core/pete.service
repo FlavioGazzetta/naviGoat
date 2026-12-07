@@ -21,6 +21,9 @@ Description=Pete (NaviGoat voice, middleman and perception)
 EnvironmentFile=-%h/pete.headset
 # Docker starts with the system, the user's services may be earlier
 ExecStartPre=/bin/bash -c 'until docker info >/dev/null 2>&1; do sleep 2; done'
+# a Jetson starts in 1970 until it reaches the internet, and the other Jetson's data is then refused: wait for the right
+# date, only in the first two minutes after power-on
+ExecStartPre=/bin/bash -c 'until [ $(date +%%Y) -gt 2020 ] || [ $(cut -d. -f1 /proc/uptime) -gt 120 ]; do sleep 1; done'
 ExecStart=/bin/bash -c 'exec %h/naviGoat/ros/src/core/start_pete.sh $(cat %h/pete.args 2>/dev/null)'
 ExecStop=/usr/bin/docker stop -t 10 navigoat-dev
 Restart=always

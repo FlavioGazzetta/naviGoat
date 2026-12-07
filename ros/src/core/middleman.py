@@ -19,6 +19,12 @@ places_node stores the position). places_node then sends all saved names back on
 set_saved_places() adds them to the places "take me to X" understands, next to the ones in catalog.py, and tells the
 language model about them too (a saved place has no purpose line like the catalog's, so the model goes by its name).
 
+"Start a new map", "start a new map called house" and "switch to the house map": the node publishes the map's name on
+/navigation/use_map, and navigation's map_manager starts a new map under it, or opens the one there is. Without a name a
+new map is called map_1, map_2 ... (the first one free). map_manager sends the names of the maps there are on
+/navigation/maps (set_maps()), so a name that is taken or not known is refused instead of opening the wrong map. A trip
+or following in progress ends first; manual mode goes on, since driving by hand is how a new map is made.
+
 "Where is X" / "find X" takes the user to X, the same as "take me to X". Everything else is about what the camera
 sees ("what's in front of me", "is the light on?") and is not the middleman's job: the text goes straight to perception over ROS (see middleman_node.py) and the
 mode is unchanged. A place or object that is not in catalog.py gets a spoken reply ("I don't know where the piano is.");
@@ -75,6 +81,7 @@ class Decision:
     forward: str = ''  # the full text for perception (what the camera sees); mode is None
     gps_here: str = ''  # "GPS, I'm at the library": the place the user says they are at, for the GPS layer; mode is None
     save_place: str = ''  # "remember this place as the study": the name for navigation to save the robot's position under; mode is None
+    use_map: str = ''  # "start a new map", "switch to the house map": the map for navigation; mode is None, or IDLE when it ends a trip
     request_id: str = field(default='', compare=False)  # correlate commands and following feedback
 
 
@@ -84,6 +91,15 @@ WAKE_WORDS = ('hey pete', 'ok pete', 'pete')
 # "store" is not a verb here: "take me to the store near here" is a request to go somewhere.
 _SAVE_PLACE = re.compile(r"\b(remember|save|mark)\b (this|here|(my|the) (current )?(place|location|spot|position))\b")
 _SAVE_NAME = re.compile(r"\b(as|called|named)\b(?P<name>.*)")
+# "start a new map", "open a new map called the house", "start a map called house"
+_NEW_MAP = re.compile(r"\b(start|open|make|create|begin)( up)?( (a|another|the))? (new|fresh) map\b|^(a )?new map\b"
+                      r"|\bswitch to (a|another) (new|fresh) map\b|\b(start|make|create|begin) (a )?map (called|named)\b")
+# "switch to the house map", "go back to map 2", "open the map called house": then _MAP_NAME picks the name out
+_USE_MAP = re.compile(r"\b(?:(?:switch|change|swap|go)(?: back)?(?: over)? (?:back )?to|open|use|load)(?: up)? (?P<map>(?:.* )?map\b.*)$")
+_MAP_NAME = re.compile(r"^(?:the |my |our |a )*(?:map (?:called|named) (?:the )?(?P<called>.+)|map (?:number )?(?P<after>\w+)|(?P<before>.*?) ?map)$")
+_NUMBERS = {word: str(n) for n, word in enumerate(('one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'), 1)}
+_NUMBERS.update(to='2', too='2', **{'for': '4'})  # how Whisper may write "map two" and "map four"
+_NOT = re.compile(r"\b(don't|do not|never)\b")
 _STOP = re.compile(r"^((please|ok|okay|just) )*(stop|halt|cancel|wait|freeze|pause|never ?mind|hold on|enough)\b|\b(stop|quit) (following|moving|driving)\b|\b(don't|do not) (follow|move|go)\b|\bthat's enough\b")
 _HELP = re.compile(r"^((please|somebody|someone) )?(help( me)?|i need help|emergency|call (for )?help)$|\b(i'm|i am) (lost|hurt)\b|\bi (fell|got lost)\b")
 # Leaving an open-ended mode: "exit manual mode", "stop following", "leave follow mode". Checked before _MANUAL.
@@ -268,6 +284,47 @@ def manual_decision(text):
     return Decision(Mode.MANUAL, text=text, reply='Manual mode.')
 
 
+def map_file(name):
+    """A map's name as navigation's map_manager writes it: 'the house map' -> 'house', 'second floor' -> 'second_floor'."""
+    name = re.sub(r'^the ', '', ' '.join(name.lower().split()))
+    return re.sub(r'[^a-z0-9]+', '_', re.sub(r' map$', '', name)).strip('_')
+
+
+def map_decision(text, maps):
+    """The Decision for "start a new map (called X)" or "switch to the X map", or None if the request is neither. maps are
+    the maps navigation has, or None while it has not said."""
+    new = _NEW_MAP.search(text)
+    use = None if new else _USE_MAP.search(text)
+    wanted = use and _MAP_NAME.search(re.sub(r' (please|again|now)$', '', use.group('map')))
+    if not new and not wanted:
+        return None
+    if maps is None:
+        return Decision(None, text=text, reply="I can't change the map, navigation is not running.")
+    if new:
+        match = _SAVE_NAME.search(text)
+        name = map_file(clean_target(match.group('name'))) if match else ''
+        if name in maps:
+            said = name.replace('_', ' ')
+            return Decision(None, text=text, reply=f'I already have a map called {said}. Say: switch to the {said} map.')
+        if not name:
+            number = 1
+            while f'map_{number}' in maps:
+                number += 1
+            name = f'map_{number}'
+        return Decision(None, text=text, use_map=name, reply='Starting a new map.')
+    after = wanted.group('after')
+    name = map_file(wanted.group('called') or after or wanted.group('before') or '')
+    if not name:
+        return Decision(None, text=text, reply='Which map?')
+    number = _NUMBERS.get(after or '', after or '')
+    tries = [f'map_{number}', name] if number.isdigit() else [name, re.sub(r'^map_(\w+)$', lambda m: 'map_' + _NUMBERS.get(m.group(1), m.group(1)), name)]
+    found = next((name for name in tries if name in maps), None) or (None if number.isdigit() else close_to(name, maps))
+    if not found:
+        return Decision(None, text=text, reply=f"I don't have a map called {tries[0].replace('_', ' ')}.")
+    said = found.replace('_', ' ')
+    return Decision(None, text=text, use_map=found, reply=f'Switching to {said}.' if said.startswith('map ') else f'Switching to the {said} map.')
+
+
 def to_perception(text):
     """Send the question to perception. A scene description takes a few seconds, so Pete says he is doing it straight away."""
     return Decision(None, text=text, forward=text, reply=DESCRIBING_REPLY if DESCRIBE.search(text) else '')
@@ -375,7 +432,7 @@ def find_target(text, patterns):
 _NEED = re.compile(r"\b(i'd like|i would like|i need|i want|somewhere to|something to (eat|drink)|i'm (thirsty|hungry)|i am (thirsty|hungry))\b")
 
 
-def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=None):
+def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=None, maps=None):
     """Turn one spoken request into a Decision with the rules alone. None if there is nothing to act on."""
     saved = saved or {}
     text = strip_wake_word(normalise(text), require_wake_word)
@@ -397,6 +454,8 @@ def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=
         if _STOP.search(name) or _HELP.search(name) or _FOLLOW.search(name) or _MANUAL.search(name) or _GPS.search(name):
             return Decision(None, text=text, reply=f"I can't call a place {name}. Pick another name.")  # it would be heard as a command
         return Decision(None, text=text, save_place=name, reply=f'Remembering this place as {name}.')
+    if not _NOT.search(text) and (decision := map_decision(text, maps)):
+        return decision
     if _MANUAL.search(text):
         return manual_decision(text)
     if _LOOK.search(text):
@@ -429,13 +488,13 @@ def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=
     return Decision(None, text=text, reply="Say that again.")
 
 
-def classify(text, locations=LOCATIONS, require_wake_word=False, saved=None, interpreter=None):
+def classify(text, locations=LOCATIONS, require_wake_word=False, saved=None, interpreter=None, maps=None):
     """Turn one spoken request into a Decision. None if there is nothing to act on.
 
     The rules decide first: a stop, help or "take me to the bathroom" never waits for the language model. Only when the
     rules do not understand ("Say that again") or the place is not one they know, interpreter (see qwen_interpreter)
     is asked whether the request is a need that one of the stored places meets ("I'm hungry")."""
-    decision = classify_by_rules(text, locations, require_wake_word, saved)
+    decision = classify_by_rules(text, locations, require_wake_word, saved, maps)
     if interpreter and decision is not None and decision.mode is None:
         request = strip_wake_word(normalise(text), require_wake_word)
         # A single unfamiliar word is nearly always a mis-heard name ("prud" for Pret), not a description: it gets the honest
@@ -468,6 +527,7 @@ class Middleman:
         self.catalog_locations = list(locations)
         self.locations = list(locations)  # the catalog's places, then the ones saved by voice (set_saved_places)
         self.saved = dict(saved or {})
+        self.maps = None  # the maps navigation has (set_maps), None until it says
         self.require_wake_word = require_wake_word
         self.interpreter = interpreter
         self.on_ack = on_ack
@@ -484,6 +544,11 @@ class Middleman:
             if hasattr(self.interpreter, 'set_places'):
                 self.interpreter.set_places(self.locations)  # the language model is told about them too
 
+    def set_maps(self, names):
+        """The maps navigation has, for "switch to the house map" and the next free name for a new one."""
+        with self._lock:
+            self.maps = list(names)
+
     def _interrupts(self, text):
         text = strip_wake_word(normalise(text), self.require_wake_word)
         return bool(text) and bool(_STOP.search(text) or _EXIT.search(text) or _HELP.search(text))
@@ -494,7 +559,7 @@ class Middleman:
             if self._interrupts(text):
                 self._epoch += 1
             epoch = self._epoch
-        decision = classify(text, self.locations, self.require_wake_word, self.saved, self.interpreter)  # may be slow
+        decision = classify(text, self.locations, self.require_wake_word, self.saved, self.interpreter, self.maps)  # may be slow
         if decision is None:
             return None
         with self._lock:
@@ -502,9 +567,12 @@ class Middleman:
                 return None  # a stop or help came in while this was being read
             if decision.forward and not decision.reply and self.on_ack:
                 self.on_ack()  # no spoken reply: perception answers later, so beep to say it was heard
+            if decision.use_map and self.mode not in (Mode.IDLE, Mode.MANUAL, Mode.HELP):
+                self._epoch += 1  # the map is not changed under a trip: end it first, like a stop
+                decision.mode, decision.stop = Mode.IDLE, True
             if decision.mode is None:
                 return decision  # stay in the current mode: speak the reply, or send the text to perception
-            if decision.stop:
+            if decision.stop and not decision.use_map:
                 decision.reply = LEAVING_REPLIES.get(self.mode, decision.reply)
             decision.request_id = uuid.uuid4().hex
             self.mode, self.current = decision.mode, decision

@@ -3,6 +3,7 @@ bringup/launch/robot.launch.py.
 
 /navigation/use_map ("lab"): open <maps_dir>/lab.db, or start a new map if it doesn't exist yet.
 /navigation/map_mode ("mapping" or "localisation"): change the mode on the current map.
+/navigation/maps (out, latched): a JSON list of the maps there are, so the middleman knows which names it can switch to.
 
     python3 map_manager.py --ros-args -p maps_dir:=/workspace/ros/src/bringup/maps -p map:=lab -p mode:=localisation
 """
@@ -72,6 +73,7 @@ class MapManager(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.current_map_pub = self.create_publisher(String, '/navigation/current_map', latched)
         self.places_file_pub = self.create_publisher(String, '/navigation/places_file', latched)
+        self.maps_pub = self.create_publisher(String, '/navigation/maps', latched)
         self.response_pub = self.create_publisher(String, '/pete/response', 10)
 
         # subscribers: the two commands
@@ -96,7 +98,7 @@ class MapManager(Node):
         return os.path.join(self.maps_dir, name + '.db')
 
     def say(self, text):
-        self.response_pub.publish(String(data=text))
+        self.response_pub.publish(String(data=text.replace('_', ' ')))  # "map_1" is said "map 1"
 
     def announce(self):
         """Tell everyone which map we're on: the current map, places_node's file, and current_map.txt."""
@@ -105,6 +107,9 @@ class MapManager(Node):
         # the places saved on this map are next to it: lab.db -> lab_places.yaml
         places_file = os.path.join(self.maps_dir, self.map + '_places.yaml')
         self.places_file_pub.publish(String(data=places_file))
+        # every map there is: the databases whose name use_map could open, and this one (a new map has no file yet)
+        maps = {f[:-3] for f in os.listdir(self.maps_dir) if f.endswith('.db') and map_name(f[:-3]) == f[:-3]}
+        self.maps_pub.publish(String(data=json.dumps(sorted(maps | {self.map}))))
         with open(os.path.join(self.maps_dir, CURRENT_MAP_FILE), 'w') as f:
             f.write(self.map + '\n')
 

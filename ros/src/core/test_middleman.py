@@ -99,6 +99,61 @@ class ClassifyTest(unittest.TestCase):
                 self.assertEqual(classify(text).save_place, '')
                 self.assertNotIn('call this place', classify(text).reply)
 
+    MAPS = ['lab', 'map_1', 'map_2', 'map_4', 'house', 'second_floor']
+
+    def test_a_new_map_gets_the_first_free_number(self):
+        for text in ('pete start a new map', 'hey pete start new map', 'open new map', 'pete open a new map please', 'can you make a new map', 'new map', 'switch to a new map'):
+            with self.subTest(text):
+                decision = classify(text, maps=self.MAPS)
+                self.assertEqual((decision.mode, decision.use_map, decision.reply), (None, 'map_3', 'Starting a new map.'))
+        self.assertEqual(classify('start a new map', maps=['lab']).use_map, 'map_1')
+
+    def test_a_new_map_can_be_named(self):
+        for text, name in (('start a new map called office', 'office'), ('pete start new map called the office', 'office'), ('make a new map named office please', 'office'),
+                           ('start a map called office', 'office'), ('start a new map called third floor', 'third_floor'), ('start a new map called the office map', 'office')):
+            with self.subTest(text):
+                self.assertEqual(classify(text, maps=self.MAPS).use_map, name)
+        taken = classify('start a new map called house', maps=self.MAPS)
+        self.assertEqual(taken.use_map, '')
+        self.assertIn('already have a map called house', taken.reply)
+
+    def test_switch_to_a_map(self):
+        for text, name in (('switch to the house map', 'house'), ('hey pete switch to house map please', 'house'), ('open the house map', 'house'), ('use the lab map', 'lab'),
+                           ('load the map called house', 'house'), ('go back to the lab map', 'lab'), ('switch back to the lab map', 'lab'), ('switch to map 2', 'map_2'),
+                           ('switch to map two', 'map_2'), ('switch to map one', 'map_1'), ('go back to map number four', 'map_4'), ('switch to map house', 'house'),
+                           ('change to the second floor map', 'second_floor'), ('open the second floor map again', 'second_floor'), ('switch to the second flor map', 'second_floor')):
+            with self.subTest(text):
+                decision = classify(text, maps=self.MAPS)
+                self.assertEqual((decision.mode, decision.use_map), (None, name))
+        for text, said in (('switch to the garden map', 'garden'), ('switch to map 3', 'map 3'), ('open map nine', 'map 9')):
+            with self.subTest(text):
+                decision = classify(text, maps=self.MAPS)
+                self.assertEqual((decision.use_map, decision.reply), ('', f"I don't have a map called {said}."))
+        self.assertEqual(classify('switch to the map', maps=self.MAPS).reply, 'Which map?')
+
+    def test_maps_are_not_set_off_by_ordinary_requests(self):
+        for text in ("don't start a new map", 'take me to the map', 'what is in front of me', 'stop', 'remember this place as new map', 'take me to the kitchen', 'use the map to find the chair',
+                     'take me to the house', 'open the door', 'go to the chair'):
+            with self.subTest(text):
+                self.assertEqual(classify(text, maps=self.MAPS).use_map, '')
+        self.assertEqual(classify('take me to the kitchen', maps=self.MAPS).target, 'kitchen')
+
+    def test_no_map_change_before_navigation_has_sent_its_maps(self):
+        for text in ('start a new map', 'switch to the house map'):
+            decision = classify(text)
+            self.assertEqual((decision.use_map, decision.reply), ('', "I can't change the map, navigation is not running."))
+
+    def test_a_map_change_ends_a_trip_but_not_manual_mode(self):
+        for request in ('pete start a new map called office', 'pete switch to the lab map'):
+            for before, mode, stop in (('follow me', Mode.IDLE, True), ('take me to the chair', Mode.IDLE, True), ('manual mode', Mode.MANUAL, False), ('stop', Mode.IDLE, False)):
+                with self.subTest(f'{before}, {request}'):
+                    bot = Middleman()
+                    bot.set_maps(self.MAPS)
+                    bot.handle(before)
+                    decision = bot.handle(request)
+                    self.assertEqual((bot.mode, decision.stop, bool(decision.use_map)), (mode, stop, True))
+                    self.assertTrue(decision.reply.startswith(('Starting', 'Switching')))
+
     def test_remember_this_place_needs_a_usable_name(self):
         self.assertIn('call this place', classify('pete remember this as well').reply)
         self.assertEqual(classify('pete remember this place as stop').save_place, '')
