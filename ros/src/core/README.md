@@ -82,7 +82,7 @@ On the Jetson, [start_pete.sh](start_pete.sh) does everything: the headset and W
 ```
 
 
-[launch/jetson2_perception.launch.py](launch/jetson2_perception.launch.py) starts perception (scene description, then object detection once Qwen has loaded) and the middleman with one command. The camera's driver is started only with `camera:=true`. The container needs the GPU and, for that driver, the camera (`--privileged -v /dev:/dev`), as in [perception's README](../autonomy/perception/README.md):
+[launch/jetson2_perception.launch.py](launch/jetson2_perception.launch.py) starts the camera, perception (scene description, then object detection once Qwen has loaded) and the middleman with one command (`camera:=false` leaves the camera's driver out). The container needs the camera (`--privileged -v /dev:/dev`) and the GPU, as in [perception's README](../autonomy/perception/README.md):
 
 ```bash
 ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py
@@ -90,7 +90,7 @@ ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py
 
 | Argument | Default | |
 | --- | --- | --- |
-| `camera` | `false` | Pete reads the camera topics another launch publishes (the navigation Jetson's). `true` starts Pete's own driver, for a camera plugged into this machine |
+| `camera` | `true` | Pete starts the camera's driver. `false` when the camera is plugged into Jetson 1 (`jetson1_navigation.launch.py camera:=true`): Pete then reads its topics, and should be given that Jetson's YOLO server too (`yolo_url:=http://<Jetson 1>:8767`), so pictures only cross the cable while Pete needs one |
 | `search_time` | `5.0` | seconds object detection looks for a goal |
 | `local_llm` | `true` | `false`: the local model is never loaded or asked, and `start_pete.sh` does not start Ollama (about 0.9 GB less memory). Claude answers alone; offline or without a key, descriptions say "I cannot reach the vision model." and the middleman uses its rules only. Outside this launch file: `PETE_LOCAL_LLM=false` |
 | `use_qwen` | `true` | as above. Here it is on by default: Ollama runs in the same container for scene description, so the middleman shares that loaded Qwen |

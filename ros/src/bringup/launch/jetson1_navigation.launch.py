@@ -4,6 +4,8 @@ camera run on Jetson 2 (jetson2_perception.launch.py). RViz runs on the laptop o
 
     ros2 launch /workspace/ros/src/bringup/launch/jetson1_navigation.launch.py
     ros2 launch /workspace/ros/src/bringup/launch/jetson1_navigation.launch.py map:=corridor
+    ros2 launch /workspace/ros/src/bringup/launch/jetson1_navigation.launch.py camera:=true     the camera is plugged into this
+                                              Jetson: its driver, YOLO and the people tracker start here too
 """
 
 # ok so before, every test needed its own command with the right flags and a database_path, typed in over SSH. This
@@ -75,10 +77,11 @@ def launch_jetson1(context):
             'camera_obstacles': value(context, 'camera_obstacles'),
             'local_obstacles': value(context, 'local_obstacles'),
             'filter': value(context, 'filter'),
-            # the camera, YOLO and the people tracker are on Jetson 2: start none of them here
+            # the camera, YOLO and the people tracker are on Jetson 2: start none of them here. With camera:=true the
+            # camera is plugged into this Jetson and all three start here (SLAM stays on the lidar)
             'use_depth_camera': 'false',
-            'social': 'false',
-            'start_femto': 'false',
+            'social': value(context, 'camera'),
+            'start_femto': value(context, 'camera'),
         }.items(),
     )])
 
@@ -104,6 +107,10 @@ def generate_launch_description():
         DeclareLaunchArgument('use_lidar', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('camera_obstacles', default_value='true', choices=['true', 'false'],
                               description="low obstacles from the camera (Jetson 2's depth image) in the local costmap"),
+        DeclareLaunchArgument('camera', default_value='false', choices=['true', 'false'],
+                              description='true: the camera is plugged into this Jetson. Starts its driver, the YOLO server '
+                                          '(open to Jetson 2 on port 8767) and the people tracker here; Jetson 2 then runs '
+                                          'with camera:=false yolo_url:=http://<this Jetson>:8767'),
         DeclareLaunchArgument('local_obstacles', default_value='true', choices=['true', 'false'],
                               description='false: only people in the local costmap, no lidar or camera obstacles'),
         DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none'],

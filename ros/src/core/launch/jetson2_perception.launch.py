@@ -55,9 +55,10 @@ def generate_launch_description():
                                 output='screen', condition=IfCondition(PythonExpression(is_true('gps') + [' and not '] + is_true('gps_sim'))))
 
     return LaunchDescription([
-        # Off unless asked for: the camera is plugged into the navigation Jetson, whose launch runs it, and Pete reads
-        # its topics. camera:=true starts Pete's own driver, for a camera plugged into this machine
-        DeclareLaunchArgument('camera', default_value='false'),
+        # true: the camera is plugged into this Jetson and Pete starts its driver. false: it is plugged into Jetson 1
+        # (jetson1_navigation.launch.py camera:=true) and Pete reads its topics; then also give that Jetson's YOLO
+        # server, yolo_url:=http://<Jetson 1>:8767, so pictures only cross the cable while Pete needs one
+        DeclareLaunchArgument('camera', default_value='true'),
         DeclareLaunchArgument('search_time', default_value='5.0'),
         DeclareLaunchArgument('use_qwen', default_value='true'),  # the middleman shares scene description's loaded Qwen
         # false: the local model is never loaded or asked (about 0.9 GB less). Claude answers alone; offline, descriptions
