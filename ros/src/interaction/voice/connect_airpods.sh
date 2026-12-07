@@ -6,12 +6,9 @@
 #
 # The headset's address is set below, now the G21 Pro earphones (or AIRPODS=aa:bb:... ~/connect_airpods.sh, e.g. the AirPods
 # at E4:76:84:52:6E:61). The variable keeps its old name. The headset must be out of its case, and not
-# connected to a laptop or phone.
-AIRPODS=${AIRPODS:-24:DF:17:09:22:83}
-ID=${AIRPODS//:/_}
-SINK=bluez_output.$ID.1
-SRC=bluez_input.$ID.0
-CARD=bluez_card.$ID
+# connected to a laptop or phone. Several addresses (AIRPODS="aa:bb:... cc:dd:...") mean whichever of them is switched on:
+# one that is connected already, or else the first in the list that answers.
+HEADSETS=${AIRPODS:-24:DF:17:09:22:83}
 
 pkill -f 'paplay.*zero' 2>/dev/null
 [ "$1" = "--stop" ] && exit 0
@@ -34,14 +31,24 @@ if ! has_radio; then
 fi
 
 # 1. Connect. They go to sleep in the case or when idle, so try a few times.
-connected() { bluetoothctl info $AIRPODS 2>/dev/null | grep -q 'Connected: yes'; }
+connected() { bluetoothctl info "$1" 2>/dev/null | grep -q 'Connected: yes'; }
+AIRPODS=  # the one that is used
+find_connected() { for headset in $HEADSETS; do connected $headset && { AIRPODS=$headset; return 0; }; done; return 1; }
 for try in 1 2 3; do
-  connected && break
+  find_connected && break
   echo "Connecting the AirPods (try $try)..."
-  bluetoothctl connect $AIRPODS 2>&1 | tail -1
-  sleep 4
+  for headset in $HEADSETS; do
+    timeout 15 bluetoothctl connect $headset 2>&1 | tail -1
+    sleep 4
+    connected $headset && break
+  done
 done
-connected || { echo "Could not connect. Take the AirPods out of the case, put one in your ear, and run this again."; exit 1; }
+find_connected || { echo "Could not connect. Take the AirPods out of the case, put one in your ear, and run this again."; exit 1; }
+
+ID=${AIRPODS//:/_}
+SINK=bluez_output.$ID.1
+SRC=bluez_input.$ID.0
+CARD=bluez_card.$ID
 
 # 2. The login screen (gdm) runs its own audio system and takes Bluetooth audio from this user (see start_voice.sh).
 if pgrep -u gdm -x wireplumber >/dev/null; then

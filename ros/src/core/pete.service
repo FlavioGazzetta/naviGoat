@@ -3,8 +3,9 @@
 # It runs start_pete.sh with the arguments in ~/pete.args (one line, e.g. "voice:=true camera:=false follow:=true
 # follow_drive:=true yolo_url:=http://10.42.0.1:8767"; no file means no arguments). With voice:=true and the headset
 # switched off, start_pete.sh gives up and this service tries again every 10 seconds until the headset is there.
-# Another headset than the script's own: its Bluetooth address in ~/pete.headset, as one line AIRPODS=58:18:62:14:96:56
-# (pair it once first: bluetoothctl pair, trust, connect).
+# Other headsets than the script's own: their Bluetooth addresses in ~/pete.headset, as one line, e.g.
+# AIRPODS="80:C3:BA:C5:78:0F 58:18:62:14:96:56": whichever is switched on is used (pair each once first: bluetoothctl
+# pairable on, then pair, trust, connect).
 #
 # Install once, on the Jetson, as the normal user (not root: the headset's sound belongs to the user):
 #   mkdir -p ~/.config/systemd/user && cp ~/naviGoat/ros/src/core/pete.service ~/.config/systemd/user/
