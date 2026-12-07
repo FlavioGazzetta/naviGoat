@@ -16,7 +16,9 @@ bringup/launch/robot.launch.py.
 import json  # the current map is sent as a JSON string
 import os
 import re  # to turn a spoken name into a file name
+import shutil  # to copy a map
 import signal  # only used at the very end, to stop cleanly
+import sqlite3  # a map is an SQLite database
 
 import rclpy
 from action_msgs.srv import CancelGoal  # the service every ROS action has to cancel its goals
@@ -53,6 +55,52 @@ def last_map(maps_dir, default='lab'):
         return map_name(f.read()) or default
 
 
+def usable(database):
+    """Whether RTAB-Map can open this map: not damaged, and with something in it."""
+    # opened for writing on purpose: if the robot was switched off in the middle of a write, SQLite undoes that write now
+    try:
+        connection = sqlite3.connect(f'file:{database}?mode=rw', uri=True)
+        try:
+            return (connection.execute('PRAGMA quick_check(1)').fetchone()[0] == 'ok'
+                    and connection.execute('SELECT COUNT(*) FROM Node').fetchone()[0] > 0)
+        finally:
+            connection.close()
+    except sqlite3.DatabaseError as error:
+        return 'locked' in str(error)  # in use by RTAB-Map right now, so it did open
+
+
+def prepare_map(maps_dir, name):
+    """Check a map before RTAB-Map opens it: a damaged one makes RTAB-Map crash. Returns 'ok' (or there is no such map
+    yet), 'restored' (it was damaged, and is now the copy from the last time it was fine) or 'lost' (damaged, no copy: the
+    map is not there any more). A damaged map is never deleted, only renamed to <name>.db.damaged."""
+    database = os.path.join(maps_dir, name + '.db')
+    copy = os.path.join(maps_dir, 'backup', name + '.db')
+    if not os.path.exists(database):
+        return 'ok'
+    if usable(database):
+        # fine: keep a copy, for the day it isn't. Written under another name first, so a power cut can't spoil it
+        if not os.path.exists(copy) or os.path.getmtime(copy) < os.path.getmtime(database):
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copy2(database, copy + '.new')
+            os.replace(copy + '.new', copy)
+        return 'ok'
+
+    number = 1
+    while os.path.exists(f'{database}.damaged{number}'):
+        number += 1
+    os.replace(database, f'{database}.damaged{number}')
+    if os.path.exists(database + '-journal'):  # belongs to the damaged file, and would spoil a new one
+        os.replace(database + '-journal', f'{database}.damaged{number}-journal')
+    if os.path.exists(copy) and usable(copy):
+        shutil.copy2(copy, database)
+        return 'restored'
+    # the places were positions on that map, so they mean nothing on a new one
+    places = os.path.join(maps_dir, name + '_places.yaml')
+    if os.path.exists(places):
+        os.replace(places, f'{places}.damaged{number}')
+    return 'lost'
+
+
 class MapManager(Node):
     def __init__(self):
         super().__init__('map_manager')
@@ -87,6 +135,11 @@ class MapManager(Node):
         # RTAB-Map's services. They're looked up when needed (find_service), because RTAB-Map may start after us
         self.rtabmap_clients = {}  # service name -> client
 
+        # something to say once Pete is there to say it, from the launch: that the map was damaged
+        self.notice = self.declare_parameter('notice', '').value
+        if self.notice:
+            self.create_timer(2.0, self.say_notice)
+
         os.makedirs(self.maps_dir, exist_ok=True)
         self.announce()
         self.get_logger().info(f'Map: {self.map} ({self.mode}) in {self.maps_dir}')
@@ -99,6 +152,11 @@ class MapManager(Node):
 
     def say(self, text):
         self.response_pub.publish(String(data=text.replace('_', ' ')))  # "map_1" is said "map 1"
+
+    def say_notice(self):
+        if self.notice and self.response_pub.get_subscription_count() > 0:
+            self.say(self.notice)
+            self.notice = ''
 
     def announce(self):
         """Tell everyone which map we're on: the current map, places_node's file, and current_map.txt."""
@@ -150,6 +208,12 @@ class MapManager(Node):
             return
         if self.busy:
             self.say('I am still switching maps.')
+            return
+        # a damaged map would crash RTAB-Map
+        if name != self.map and prepare_map(self.maps_dir, name) == 'lost':
+            self.get_logger().error(f'{self.database(name)} is damaged, renamed to .damaged')
+            self.say(f"The {name} map is damaged, I can't open it.")
+            self.announce()
             return
         # a map we already have is opened to localise on it; a new name starts a new map
         is_new = not os.path.exists(self.database(name))

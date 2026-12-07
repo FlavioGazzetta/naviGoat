@@ -12,6 +12,12 @@ rtabmap:
     # 18 cm up from odom (2026-12-07), so in RViz the local costmap (odom) sat tilted against the global one (map)
     Reg/Force3DoF: 'true'
 
+    # Write the map so that it survives the robot being switched off at any moment: a journal on the disk, and every
+    # write finished before the next. With RTAB-Map's defaults (3 and 0) a power cut while mapping left a map it could
+    # not open again: it crashed at the next boot ("database disk image is malformed"), and with it the navigation
+    DbSqlite3/JournalMode: '0'
+    DbSqlite3/Synchronous: '2'
+
     # Occupancy grid. Heights are relative to base_link; the lidar sits 0.5 m above it and only sees upwards.
     # Set explicitly so values saved in an old database (e.g. MaxObstacleHeight 0.5) can't override them.
     Grid/CellSize: '0.10' # tune to reduce compute

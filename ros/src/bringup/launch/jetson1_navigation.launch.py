@@ -43,7 +43,7 @@ HANDLE_PORT = '/dev/handle' if os.path.exists('/dev/handle') else '/dev/ttyACM0'
 
 # the same map name rules as map_manager.py ("The Lab map" -> lab), so the launch and the node agree on file names
 sys.path.insert(0, NODES_DIR)
-from map_manager import last_map, map_name  # noqa: E402 (needs the path above)
+from map_manager import last_map, map_name, prepare_map  # noqa: E402 (needs the path above)
 
 
 def value(context, name):
@@ -58,6 +58,15 @@ def launch_jetson1(context):
     # the map asked for, or else the one the robot was on last time (current_map.txt, written by map_manager.py)
     name = map_name(value(context, 'map')) or last_map(maps_dir)
     database = os.path.join(maps_dir, name + '.db')
+    # a map damaged by switching the robot off would crash RTAB-Map: put its last good copy back, or start it again
+    state = prepare_map(maps_dir, name)
+    notice = ''
+    if state == 'restored':
+        notice = f'The {name} map was damaged when I was switched off. I went back to an older copy.'
+    elif state == 'lost':
+        notice = f'The {name} map was damaged when I was switched off. I am starting it again from here.'
+    if notice:
+        print(f'[jetson1_navigation] {notice}')
     # a map we already have is opened to localise on it, a new one is mapped. map_mode:= can force one (e.g. mapping,
     # to extend an existing map)
     mode = value(context, 'map_mode')
@@ -88,7 +97,8 @@ def launch_jetson1(context):
     # the two managers, run like our other navigation nodes (python3 <file>, no rebuild needed)
     map_manager = ExecuteProcess(
         cmd=['python3', os.path.join(NODES_DIR, 'map_manager.py'), '--ros-args',
-             '-p', f'maps_dir:={maps_dir}', '-p', f'map:={name}', '-p', f'mode:={mode}'],
+             '-p', f'maps_dir:={maps_dir}', '-p', f'map:={name}', '-p', f'mode:={mode}',
+             *(['-p', f'notice:="{notice}"'] if notice else [])],
         output='screen')
     mode_manager = ExecuteProcess(cmd=['python3', os.path.join(NODES_DIR, 'mode_manager.py')], output='screen')
 
