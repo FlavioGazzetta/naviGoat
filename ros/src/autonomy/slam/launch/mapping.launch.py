@@ -40,8 +40,8 @@ def generate_launch_description():
         DeclareLaunchArgument('start_base', default_value='true'),
         DeclareLaunchArgument('subscribe_scan_cloud', default_value='true'),
         DeclareLaunchArgument('start_lidar', default_value=subscribe_scan_cloud),
-        DeclareLaunchArgument('start_camera', default_value='false'),
-        DeclareLaunchArgument('use_rgbd', default_value='false'),
+        DeclareLaunchArgument('start_camera', default_value='true'),
+        DeclareLaunchArgument('use_rgbd', default_value='true'),
         DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none']),
         DeclareLaunchArgument('rviz', default_value='true'),
         IncludeLaunchDescription(

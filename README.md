@@ -119,8 +119,11 @@ Each part, and who did it:
   - [External design](mechanical_design/external_design/): Benoit Ben Moubamba (02225687)
   - [Handle](mechanical_design/handle/): Nabiha and Misha
   - [Haptic stick](mechanical_design/haptic_stick/): Misha
+- [Handle firmware](firmware/handle/): Nabiha
+- [Wristband firmware](firmware/handle/): Maciej
 - [Jetson 2: voice, perception, middleman](ros/src/core/README.md): Lia and Flavio
+- [Bringup](ros/src/bringup/README.md): Max, Flavio, Benoit
 - [SLAM](ros/src/autonomy/slam/README.md): Max Ryan
-- [Handle and wristband](ros/src/interaction/README.md): handle Nabiha and Misha, wristband Maciej
+- [Handle and wristband nodes](/src/interaction/README.md): Max Ryan
 - [GPS navigation](ros/src/autonomy/gps/README.md): Antek. Long walks outdoors. "GPS take me to ..." plans a route on
   OpenStreetMap and stops at every road crossing until the user says go
