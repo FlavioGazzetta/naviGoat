@@ -88,25 +88,33 @@ def generate_launch_description():
     use_lidar = LaunchConfiguration('use_lidar')
     use_depth_camera = LaunchConfiguration('use_depth_camera')
     camera_obstacles = LaunchConfiguration('camera_obstacles')
-    lidar_sources = 'lidar lidar_clearing'  # the local costmap's sources in nav2_params.yaml
+    lidar_sources = 'lidar lidar_clearing'  # the obstacle layer's sources in nav2_params.yaml
     depth_sources = 'depth_camera depth_camera_clearing'
-    # local_obstacles:=false gives the local costmap's voxel layer no sensor at all (not even subscribed, so no CPU spent
-    # on the clouds): the local costmap then only has the people (social layer) and their inflation
-    sources = 'local_costmap.local_costmap.ros__parameters.voxel_layer.observation_sources'
+    # Both costmaps get the same sensors, so the planner plans round what the controller sees (AE).
+    # local_obstacles:=false gives both obstacle layers no sensor at all (not even subscribed, so no CPU spent on the
+    # clouds): the costmaps then only have the map, the people (social layer) and their inflation
+    local_sources = 'local_costmap.local_costmap.ros__parameters.obstacle_layer.observation_sources'
+    global_sources = 'global_costmap.global_costmap.ros__parameters.obstacle_layer.observation_sources'
     local_obstacles = LaunchConfiguration('local_obstacles')
+    # lidar only
+    lidar_only = IfElseSubstitution(local_obstacles, if_value=lidar_sources, else_value='')
     nav2_params = RewrittenYaml(
         source_file=NAV2_PARAMS,
         param_rewrites={
             **BT_REWRITES,
-            sources: IfElseSubstitution(local_obstacles, if_value=lidar_sources, else_value=''),
+            local_sources: lidar_only,
+            global_sources: lidar_only,
         },
     )
+    # lidar and camera (or the camera alone with use_lidar:=false)
+    with_camera = IfElseSubstitution(local_obstacles, else_value='', if_value=IfElseSubstitution(
+        use_lidar, if_value=f'{lidar_sources} {depth_sources}', else_value=depth_sources))
     depth_nav2_params = RewrittenYaml(
         source_file=NAV2_PARAMS,
         param_rewrites={
             **BT_REWRITES,
-            sources: IfElseSubstitution(local_obstacles, else_value='', if_value=IfElseSubstitution(
-                use_lidar, if_value=f'{lidar_sources} {depth_sources}', else_value=depth_sources)),
+            local_sources: with_camera,
+            global_sources: with_camera,
         },
     )
 
@@ -129,15 +137,15 @@ def generate_launch_description():
         DeclareLaunchArgument('social', default_value='false', choices=['true', 'false'],
                               description='true: run the YOLO server and the people tracker on this Jetson'),
         DeclareLaunchArgument('use_lidar', default_value='true', choices=['true', 'false'],
-                              description='use lidar scans for SLAM and local costmap obstacles'),
+                              description='use lidar scans for SLAM and costmap obstacles'),
         DeclareLaunchArgument('use_depth_camera', default_value='false', choices=['true', 'false'],
                               description='true: the camera is on this Jetson: start its driver and use RGB-D in SLAM'),
         DeclareLaunchArgument('camera_obstacles', default_value=use_depth_camera, choices=['true', 'false'],
-                              description='true: low obstacles from the camera in the local costmap, from its depth image '
+                              description='true: low obstacles from the camera in the costmaps, from its depth image '
                                           '(works with the camera on the other Jetson too)'),
         DeclareLaunchArgument('local_obstacles', default_value='true', choices=['true', 'false'],
-                              description='false: no lidar or camera obstacles in the local costmap, only the people '
-                                          '(social layer). SLAM still uses the sensors. The robot then only avoids '
+                              description='false: no lidar or camera obstacles in either costmap, only the map and the '
+                                          'people (social layer). SLAM still uses the sensors. The robot then only avoids '
                                           'the map and people: it will drive into anything that is not on the map'),
         # 65, not the map's 45: the handle and hand marks measured on 2026-12-05 sat up to ~60 deg off straight back
         DeclareLaunchArgument('nav_rear_filter_deg', default_value='65.0',
@@ -194,7 +202,7 @@ def generate_launch_description():
         # the handle and the hand holding it in every scan. Marked there, they sat just behind the footprint, and every
         # turn swung the back corners through them: RPP "collision ahead" before every move. The same filter as the
         # map's (slam/rear_cloud_filter.py, filter:=rear), a separate copy so the costmap gets it whatever the mapping
-        # filter is. Off with local_obstacles:=false (the costmap then reads no sensor) or use_lidar:=false
+        # filter is. Both costmaps read it. Off with local_obstacles:=false (the costmaps then read no sensor) or use_lidar:=false
         ExecuteProcess(
             cmd=['python3', os.path.join(SRC_DIR, 'autonomy', 'slam', 'rear_cloud_filter.py'), '--ros-args',
                  '-r', '__node:=rear_cloud_filter_nav',

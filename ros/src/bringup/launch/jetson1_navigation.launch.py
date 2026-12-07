@@ -103,9 +103,9 @@ def generate_launch_description():
         # everything on Jetson 1 is on by default; each part can be turned off with :=false
         DeclareLaunchArgument('use_lidar', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('camera_obstacles', default_value='true', choices=['true', 'false'],
-                              description="low obstacles from the camera (Jetson 2's depth image) in the local costmap"),
+                              description="low obstacles from the camera (Jetson 2's depth image) in the costmaps"),
         DeclareLaunchArgument('local_obstacles', default_value='true', choices=['true', 'false'],
-                              description='false: only people in the local costmap, no lidar or camera obstacles'),
+                              description='false: only the map and people in the costmaps, no lidar or camera obstacles'),
         DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none'],
                               description="the mapping cloud's filter (rear: without the handle behind the robot)"),
         DeclareLaunchArgument('handle', default_value='true', choices=['true', 'false']),

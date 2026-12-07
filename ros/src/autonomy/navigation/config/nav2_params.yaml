@@ -252,7 +252,7 @@ controller_server:
       max_robot_pose_search_dist: 10.0
       interpolate_curvature_after_goal: false
 
-# Updated the local cost map from a 2D costmap to our 3D point cloud
+# Local costmap: what MPPI drives on, 3 x 3 m round the robot, in odom. Lidar and camera obstacles, and the people
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -268,7 +268,7 @@ local_costmap:
       # Sides: the enclosure blocks beside the wheels reach y = +-0.2945 (pioneer3at_lidar.xacro). Front: the camera's
       # front edge at x ~0.30 (top_plate x 0.28 + 0.02). Back: the Pioneer's body, -0.25.
       footprint: "[[0.31, 0.305], [-0.26, 0.305], [-0.26, -0.305], [0.31, -0.305]]"
-      plugins: ["voxel_layer", "social_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "social_layer", "inflation_layer"]
       social_layer:  # the people from people_node.py and the social rules: see autonomy/navigation/README.md
         plugin: "social_layer::SocialLayer"
         people_topic: /people
@@ -302,17 +302,16 @@ local_costmap:
         # wall is low enough to pass close
         cost_scaling_factor: 5.0
         inflation_radius: 0.8
-      voxel_layer:
-        plugin: "nav2_costmap_2d::VoxelLayer"
+      # 2D obstacle layer (was a 3D voxel layer until AE, 2026-12-07). Obstacles fade about 1 s after they were last
+      # seen: each update the lidar's beams first free every cell they pass over, all round the robot, then only the
+      # last 0.5 s of lidar points and the last 1 s of camera points are marked again. The voxel layer only freed a
+      # voxel when a beam went exactly through it, and the L1 only looks up (nothing below ~0.54 m), so what the camera
+      # marked low (legs, floor noise) stayed until the robot drove 1.5 m away: the ghosts that stopped MPPI
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        publish_voxel_map: True
-        origin_z: 0.0
-        z_resolution: 0.1   # 16 voxels x 0.1 m = 0 to 1.6 m. At 0.05 the grid stopped at 0.8 m, and the L1 only sees from ~0.54 m up
-        z_voxels: 16
         max_obstacle_height: 2.0
-        mark_threshold: 0
-        observation_sources: lidar lidar_clearing
-        # selected by use_depth_camera in navigation_robot.launch.py
+        observation_sources: lidar lidar_clearing   # set by navigation_robot.launch.py (+ the camera's two)
         depth_camera:
           topic: /navigation/camera_points   # the light cloud navigation_robot.launch.py makes from the depth image
           data_type: "PointCloud2"
@@ -323,6 +322,9 @@ local_costmap:
           # came at 0.6 Hz with gaps up to 4.4 s on the busy Jetson (2026-12-05). The lidar (10 Hz, all round) is the
           # main live sensor; the camera's marks now just update whenever a frame arrives
           expected_update_rate: 0.0
+          observation_persistence: 1.0  # s: the camera's points are marked for 1 s after they were seen, so a low box
+                                        # the camera just turned away from is still there while the robot passes it.
+                                        # Longer leaves a longer trail behind someone walking
           marking: True
           clearing: False
           obstacle_min_range: 0.2
@@ -338,8 +340,8 @@ local_costmap:
           raytrace_min_range: 0.0
           raytrace_max_range: 3.0
         # lidar_clearing: the same cloud, clearing only, with the points up to the ceiling. Most of the L1's beams go up
-        # to the ceiling (~2.6 m), and lidar drops everything above 2.0 m, so without this almost nothing clears the
-        # obstacles it marked: they pile up around the robot. These beams clear what they pass through, and mark nothing
+        # to the ceiling (~2.6 m), and lidar drops everything above 2.0 m. In 2D each beam frees every cell under it,
+        # whatever the height, so these sweep the whole costmap clean each scan; what's really there is marked again
         lidar_clearing:
           topic: /unilidar/cloud/deskewed
           max_obstacle_height: 4.0
@@ -355,6 +357,8 @@ local_costmap:
           # rear_cloud_filter_nav copy in navigation_robot.launch.py (nav_rear_filter_deg)
           topic: /unilidar/cloud_nav
           max_obstacle_height: 2.0
+          observation_persistence: 0.5  # s: the last 0.5 s of scans (3-5) are marked: one L1 scan is sparse, so thin
+                                        # things would flicker. Also how long someone who walked off stays
           clearing: True
           marking: True
           data_type: "PointCloud2"
@@ -380,12 +384,13 @@ global_costmap:
       footprint: "[[0.31, 0.305], [-0.26, 0.305], [-0.26, -0.305], [0.31, -0.305]]"
       resolution: 0.05
       track_unknown_space: true
-      # no obstacle_layer (live lidar) in the global costmap: it places each scan using the robot's estimated position
-      # on the map, and in localisation that estimate is often a bit off, so the real corridor walls got stamped inside
-      # the map's free corridor and the planner found no path. The planner now plans on the saved map (+ people); new
-      # obstacles are handled by the local costmap (the controller slows down / stops and Nav2 replans). The
-      # obstacle_layer settings below are kept: add it back to this list to use it again
-      plugins: ["static_layer", "social_layer", "inflation_layer"]
+      # obstacle_layer (back in AE, 2026-12-07): the same live obstacles as the local costmap, so the planner plans
+      # round what the controller sees. Without it the path went straight through anything not on the map, MPPI stopped
+      # in front of it and the path never changed. It was taken out on 2026-11-19: with the robot's position on the map
+      # a bit off, the real walls got stamped into the corridors for good and the planner found no path. Now they fade
+      # ~1 s after they're last seen, so only the last second of walls is there. If corridors close again: take
+      # obstacle_layer out of this list
+      plugins: ["static_layer", "obstacle_layer", "social_layer", "inflation_layer"]
       social_layer:  # the people from people_node.py and the social rules: see autonomy/navigation/README.md
         plugin: "social_layer::SocialLayer"
         people_topic: /people
@@ -418,11 +423,31 @@ global_costmap:
                                     # crosses the path: its path check only reacts to lethal under the robot's outline,
                                     # cyan alone was ignored until the walker themselves reached the path (AB)
         prediction_line_width: 0.15 # m, how wide that line is (was 1.5 cells, ~7.5 cm)
-      obstacle_layer:
+      obstacle_layer:  # the same sources and settings as the local costmap's: the comments are there
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        observation_sources: lidar lidar_clearing
-        # lidar_clearing: clearing only, with the ceiling points (see the local costmap)
+        max_obstacle_height: 2.0
+        observation_sources: lidar lidar_clearing   # set by navigation_robot.launch.py, the same as the local costmap's
+        depth_camera:
+          topic: /navigation/camera_points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.10
+          max_obstacle_height: 1.6
+          expected_update_rate: 0.0
+          observation_persistence: 1.0
+          marking: True
+          clearing: False
+          obstacle_min_range: 0.2
+          obstacle_max_range: 2.5
+        depth_camera_clearing:
+          topic: /navigation/camera_points
+          data_type: "PointCloud2"
+          min_obstacle_height: -0.3
+          max_obstacle_height: 1.6
+          marking: False
+          clearing: True
+          raytrace_min_range: 0.0
+          raytrace_max_range: 3.0
         lidar_clearing:
           topic: /unilidar/cloud/deskewed
           max_obstacle_height: 4.0
@@ -432,8 +457,9 @@ global_costmap:
           raytrace_max_range: 5.0
           raytrace_min_range: 0.0
         lidar:
-          topic: /unilidar/cloud/deskewed  # live cloud, see the local costmap
+          topic: /unilidar/cloud_nav  # without the handle and the person holding it, or they'd block the robot's start
           max_obstacle_height: 2.0
+          observation_persistence: 0.5
           clearing: True
           marking: True
           data_type: "PointCloud2"
