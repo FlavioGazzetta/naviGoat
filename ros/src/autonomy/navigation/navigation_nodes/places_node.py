@@ -9,8 +9,8 @@ The saved places are kept in a YAML file (places_file) that looks like:
 They only make sense on the map they were saved on: keep the file next to that map, and start again if it is rebuilt.
 
 Only the position of this node's goals matters: the robot arrives in whatever direction is convenient. Each goal asks
-Nav2 for behavior_trees/navigate_to_pose_position_only.xml, whose goal checker ignores the heading (goals from RViz use
-the default tree, which keeps it). A place's saved yaw is only used for its arrow in RViz.
+Nav2 for behavior_trees/navigate_to_pose_position_only.xml, whose goal checker ignores the heading (since AF it's also
+Nav2's default tree, so goals from RViz ignore it too). A place's saved yaw is only used for its arrow in RViz.
 
     python3 places_node.py --ros-args -p places_file:=/tmp/places.yaml -p use_sim_time:=true
 """

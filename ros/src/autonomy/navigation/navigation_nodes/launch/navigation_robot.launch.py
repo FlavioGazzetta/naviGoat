@@ -38,8 +38,11 @@ NAV2_PARAMS = os.path.join(SRC_DIR, 'autonomy', 'navigation', 'config', 'nav2_pa
 # Behaviour trees without the Spin / BackUp recoveries: when Nav2 is stuck the robot stops and waits instead of turning
 # on the spot. The params file can't hold a relative path, so the absolute one is written in at launch
 BT_DIR = os.path.join(SRC_DIR, 'autonomy', 'navigation', 'behavior_trees')
+# Every goal is position-only (AF): the robot stops where it arrives, facing the way it came in, and never turns on the
+# spot to a heading at the end. That was already so for places_node's goals; now also for RViz's 2D Goal Pose, person
+# following and the GPS goals. navigate_to_pose_no_spin.xml (the heading kept) is still there to switch back to
 BT_REWRITES = {
-    'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': os.path.join(BT_DIR, 'navigate_to_pose_no_spin.xml'),
+    'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': os.path.join(BT_DIR, 'navigate_to_pose_position_only.xml'),
     'bt_navigator.ros__parameters.default_nav_through_poses_bt_xml': os.path.join(BT_DIR, 'navigate_through_poses_no_spin.xml'),
 }
 # The serial ports. /dev/pioneer and /dev/unilidar only exist when the container maps them (--device ...:/dev/pioneer).
