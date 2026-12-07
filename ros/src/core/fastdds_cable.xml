@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- ROS 2 (Fast DDS) on Jetson 2 over the cable to Jetson 1 only, while the Wi-Fi stays on for the internet (Claude).
+     Both Jetsons are on the same phone hotspot too, and ROS then sends everything over both: the camera's pictures went
+     over the hotspot as well, at 18 Mb/s, which slowed the cable down to the same speed and left no room for Claude.
+     start_pete.sh uses this when this machine has the cable's address, 10.42.0.1 (the connection jetson-link). -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>cable</transport_id>
+      <type>UDPv4</type>
+      <interfaceWhiteList>
+        <address>10.42.0.1</address>
+        <address>127.0.0.1</address>
+      </interfaceWhiteList>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>shared_memory</transport_id>
+      <type>SHM</type>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="cable_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>cable</transport_id>
+        <transport_id>shared_memory</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

@@ -55,9 +55,13 @@ mkdir -p ~/.local/share/navigoat  # the GPS layer's saved place look-ups, kept b
 TERMINAL=-i
 [ -t 0 ] && TERMINAL=-it
 
+# with the cable to Jetson 1: ROS over the cable only, not over the Wi-Fi as well (see fastdds_cable.xml)
+CABLE=()
+if ip -4 addr show 2>/dev/null | grep -q 'inet 10\.42\.0\.1/'; then CABLE=(-e FASTRTPS_DEFAULT_PROFILES_FILE=/workspace/ros/src/core/fastdds_cable.xml); fi
+
 docker rm -f navigoat-dev >/dev/null 2>&1
 exec docker run --rm $TERMINAL --name navigoat-dev --network=host --ipc=host --runtime nvidia --gpus all \
   --privileged -v /dev:/dev -v "$REPO:/workspace" -v ~/.nv-cache:/root/.nv -v ~/.local/share/navigoat:/root/.local/share/navigoat \
   -v "$RUNTIME_DIR/pulse:$RUNTIME_DIR/pulse" -e PULSE_SERVER=unix:$RUNTIME_DIR/pulse/native \
-  "${ENV_FILE[@]}" "${PETE_IMAGE:-navigoat:dev}" bash -c "$OLLAMA source /opt/ros/jazzy/setup.bash && $WORKSPACE \
+  "${CABLE[@]}" "${ENV_FILE[@]}" "${PETE_IMAGE:-navigoat:dev}" bash -c "$OLLAMA source /opt/ros/jazzy/setup.bash && $WORKSPACE \
     ros2 launch /workspace/ros/src/$LAUNCH $*"
