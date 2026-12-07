@@ -16,6 +16,23 @@ CARD=bluez_card.$ID
 pkill -f 'paplay.*zero' 2>/dev/null
 [ "$1" = "--stop" ] && exit 0
 
+# 0. The Bluetooth radio. Now and then it does not answer when Linux starts it at boot ("hci0: Opcode 0x0c03 failed: -110"
+#    in dmesg). Linux does not try again, and no headset can connect. Unplugging it and plugging it in again, in
+#    software, brings it back. pete.service runs this script until it succeeds, so a reset that fails is tried again too.
+has_radio() { timeout 5 bluetoothctl show 2>/dev/null | grep -q 'Controller'; }
+if ! has_radio; then
+  echo "The Bluetooth radio did not start. Resetting it..."
+  for device in /sys/bus/usb/devices/*; do
+    [ "$(cat "$device/bDeviceClass" 2>/dev/null)" = e0 ] || continue  # e0: a Bluetooth radio
+    sudo -n sh -c "echo 0 > $device/authorized; sleep 2; echo 1 > $device/authorized"
+  done
+  sleep 5
+  has_radio || { sudo -n systemctl restart bluetooth; sleep 5; }
+  has_radio || { echo "Still no Bluetooth radio."; exit 1; }
+  timeout 5 bluetoothctl power on >/dev/null 2>&1
+  echo "The Bluetooth radio is back."
+fi
+
 # 1. Connect. They go to sleep in the case or when idle, so try a few times.
 connected() { bluetoothctl info $AIRPODS 2>/dev/null | grep -q 'Connected: yes'; }
 for try in 1 2 3; do
