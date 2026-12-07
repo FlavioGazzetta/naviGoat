@@ -18,6 +18,10 @@ also ends on correlated target-loss or input-failure feedback.
 places_node stores the position). places_node then sends all saved names back on /navigation/places, and
 set_saved_places() adds them to the places "take me to X" understands, next to the ones in catalog.py, and tells the
 language model about them too (a saved place has no purpose line like the catalog's, so the model goes by its name).
+"Forget the study" is the reverse: the node publishes the name on /navigation/forget_place, places_node deletes it and
+sends the shorter list of names back. Only a place navigation has saved can be forgotten (not one of catalog.py's).
+"Forget this place" forgets the saved place the robot is at: the node works out which one with forget_here(), from the
+robot's position and the places' positions navigation draws in RViz, and publishes that name the same way.
 
 "Start a new map", "start a new map called house" and "switch to the house map": the node publishes the map's name on
 /navigation/use_map, and navigation's map_manager starts a new map under it, or opens the one there is. Without a name a
@@ -81,6 +85,7 @@ class Decision:
     forward: str = ''  # the full text for perception (what the camera sees); mode is None
     gps_here: str = ''  # "GPS, I'm at the library": the place the user says they are at, for the GPS layer; mode is None
     save_place: str = ''  # "remember this place as the study": the name for navigation to save the robot's position under; mode is None
+    forget_place: str = ''  # "forget the study": the saved place for navigation to delete, or HERE for the one the robot is at; mode is None
     use_map: str = ''  # "start a new map", "switch to the house map": the map for navigation; mode is None, or IDLE when it ends a trip
     request_id: str = field(default='', compare=False)  # correlate commands and following feedback
 
@@ -91,6 +96,19 @@ WAKE_WORDS = ('hey pete', 'ok pete', 'pete')
 # "store" is not a verb here: "take me to the store near here" is a request to go somewhere.
 _SAVE_PLACE = re.compile(r"\b(remember|save|mark)\b (this|here|(my|the) (current )?(place|location|spot|position))\b")
 _SAVE_NAME = re.compile(r"\b(as|called|named)\b(?P<name>.*)")
+# "forget this place", "delete this location", "forget the study", "forget the place called the study": navigation
+# deletes a saved place. HERE stands for the place the robot is at: the node turns it into a name with forget_here().
+HERE = 'here'
+FORGET_RADIUS = 1.5  # m: "forget this place" forgets the nearest saved place, if the robot is at most this far from it
+_FORGET = re.compile(r"^(?:please )?(?P<verb>forget|delete|remove|erase|unsave)(?: about)? (?P<rest>.+?)(?: please)?$")
+_FORGET_HERE = re.compile(r"^(?:here|(?:this|my|the) (?:current |saved )?(?:place|location|spot|position)|where (?:i am|we are))(?: now| right now)?$")
+_FORGET_CALLED = re.compile(r"^(?:the |a |my )?(?:saved |remembered )?(?:place|location|spot|position) (?:called|named)(?: (?P<name>.+))?$")
+# Words that cannot name a saved place: "forget it" means never mind, and a place called "here" would clash with HERE.
+_NOT_A_PLACE_NAME = ('', 'it', 'that', 'this', 'there', 'here', 'everything', 'well', 'too', 'also')
+# "forget what I said", "forget the last thing": forgetting words, not a place. A name with one of these is not taken
+# as an unknown place (that would answer "I don't have a saved place called what i said"); it goes to the other rules.
+_NOT_PLACE_WORDS = re.compile(r"\b(what|which|who|i|i'm|you|me|we|us|it|that|said|say|told|asked|thing|things|"
+                              r"everything|anything|something|all|last|previous|before|earlier|again|instead|request|command)\b")
 # "start a new map", "open a new map called the house", "start a map called house"
 _NEW_MAP = re.compile(r"\b(start|open|make|create|begin)( up)?( (a|another|the))? (new|fresh) map\b|^(a )?new map\b"
                       r"|\bswitch to (a|another) (new|fresh) map\b|\b(start|make|create|begin) (a )?map (called|named)\b")
@@ -432,6 +450,45 @@ def find_target(text, patterns):
 _NEED = re.compile(r"\b(i'd like|i would like|i need|i want|somewhere to|something to (eat|drink)|i'm (thirsty|hungry)|i am (thirsty|hungry))\b")
 
 
+def forget_decision(text, locations):
+    """"Forget this place" / "forget the study": the Decision that has navigation delete a saved place, or None if the
+    text is not about forgetting a place ("forget it" is never mind, "remove the chair" is not about places)."""
+    match = _FORGET.search(text)
+    if not match:
+        return None
+    rest = match.group('rest')
+    if _FORGET_HERE.match(rest):
+        return Decision(None, text=text, forget_place=HERE, reply='Forgetting this place.')
+    called = _FORGET_CALLED.match(rest)
+    name = clean_target((called.group('name') or '') if called else rest)
+    if name in _NOT_A_PLACE_NAME:
+        if called:
+            return Decision(None, text=text, reply='Which place should I forget? Say: forget this place, or forget, and the name.')
+        return None
+    known = as_location(name, locations)
+    if known is None:
+        # "delete", "remove" and "erase" only count with a place Pete knows, or with "the place called". A long unknown
+        # name is more likely another request ("forget about the kitchen, take me to the bathroom") than a place
+        if called is None and (match.group('verb') != 'forget' or len(name.split()) > 3 or _NOT_PLACE_WORDS.search(name)):
+            return None
+        return Decision(None, text=text, reply=f"I don't have a saved place called {name}.")
+    # a catalog place that was never saved is turned down by Middleman.handle(), which knows the saved ones
+    return Decision(None, text=text, forget_place=known, reply=f'Forgetting {known}.')
+
+
+def forget_here(robot, places, radius=FORGET_RADIUS):
+    """"Forget this place": (the saved place to forget, or '' for none, what Pete says).
+    robot: (x, y) on the map, or None if not known. places: {name: (x, y)} of the saved places."""
+    if not places:
+        return '', "I don't have any saved places."
+    if robot is None:
+        return '', "I can't tell which place this is. I don't know where I am."
+    distance, name = min((((x - robot[0]) ** 2 + (y - robot[1]) ** 2) ** 0.5, name) for name, (x, y) in places.items())
+    if distance > radius:
+        return '', f"There's no saved place here. The nearest is {name}, {distance:.0f} metres away."
+    return name, f'Forgetting {name}.'
+
+
 def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=None, maps=None):
     """Turn one spoken request into a Decision with the rules alone. None if there is nothing to act on."""
     saved = saved or {}
@@ -447,13 +504,15 @@ def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=
     if _SAVE_PLACE.search(text):
         match = _SAVE_NAME.search(text)
         name = clean_target(match.group('name')) if match else ''
-        if name in ('well', 'too', 'also'):  # "remember this as well" has no name
+        if name in _NOT_A_PLACE_NAME:  # "remember this as well" has no name, and "here" would clash with forgetting HERE
             name = ''
         if not name:
             return Decision(None, text=text, reply='What should I call this place? Say: remember this place as, and the name.')
         if _STOP.search(name) or _HELP.search(name) or _FOLLOW.search(name) or _MANUAL.search(name) or _GPS.search(name):
             return Decision(None, text=text, reply=f"I can't call a place {name}. Pick another name.")  # it would be heard as a command
         return Decision(None, text=text, save_place=name, reply=f'Remembering this place as {name}.')
+    if not _NOT.search(text) and (decision := forget_decision(text, locations)):
+        return decision
     if not _NOT.search(text) and (decision := map_decision(text, maps)):
         return decision
     if _MANUAL.search(text):
@@ -527,6 +586,7 @@ class Middleman:
         self.catalog_locations = list(locations)
         self.locations = list(locations)  # the catalog's places, then the ones saved by voice (set_saved_places)
         self.saved = dict(saved or {})
+        self.saved_places = []  # the names navigation has saved (set_saved_places): the only ones "forget X" can delete
         self.maps = None  # the maps navigation has (set_maps), None until it says
         self.require_wake_word = require_wake_word
         self.interpreter = interpreter
@@ -540,6 +600,7 @@ class Middleman:
         """The places navigation has saved ("remember this place as the balcony"). They are understood like the catalog's
         places, and replace the earlier list, so a forgotten place goes away."""
         with self._lock:
+            self.saved_places = list(names)
             self.locations = self.catalog_locations + [name for name in names if name not in self.catalog_locations]
             if hasattr(self.interpreter, 'set_places'):
                 self.interpreter.set_places(self.locations)  # the language model is told about them too
@@ -570,6 +631,10 @@ class Middleman:
             if decision.use_map and self.mode not in (Mode.IDLE, Mode.MANUAL, Mode.HELP):
                 self._epoch += 1  # the map is not changed under a trip: end it first, like a stop
                 decision.mode, decision.stop = Mode.IDLE, True
+            if decision.forget_place not in ('', HERE) and decision.forget_place not in self.saved_places:
+                # a catalog place ("forget the bathroom"): it was never saved, so there is nothing for navigation to delete
+                decision.reply = f"I don't have a saved place called {decision.forget_place}."
+                decision.forget_place = ''
             if decision.mode is None:
                 return decision  # stay in the current mode: speak the reply, or send the text to perception
             if decision.stop and not decision.use_map:
