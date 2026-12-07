@@ -1,5 +1,5 @@
 """Everything on the real robot from one launch file: the base (motors on), the lidar, RTAB-Map, Nav2 and the
-navigation nodes (navigation_robot.launch.py), Pete (pete.launch.py: camera, scene description, object detection, the
+navigation nodes (navigation_robot.launch.py), Pete (jetson2_perception.launch.py: camera, scene description, object detection, the
 middleman, and with their flags the voice, the people tracker, person following and GPS), and the handle and wristband.
 
 Run it in the container, with the workspace built and sourced (it needs p2os_bringup, the lidar driver and Nav2):
@@ -34,7 +34,7 @@ from launch_ros.substitutions import FindPackageShare
 
 SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..'))  # ros/src
 NAVIGATION = os.path.join(SRC_DIR, 'autonomy', 'navigation', 'navigation_nodes', 'launch', 'navigation_robot.launch.py')
-PETE = os.path.join(SRC_DIR, 'core', 'launch', 'pete.launch.py')
+PETE = os.path.join(SRC_DIR, 'core', 'launch', 'jetson2_perception.launch.py')
 
 
 def include(path, **arguments):

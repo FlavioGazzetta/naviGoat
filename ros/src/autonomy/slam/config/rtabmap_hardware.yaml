@@ -11,7 +11,7 @@ rtabmap:
 
     # Occupancy grid. Heights are relative to base_link; the lidar sits 0.5 m above it and only sees upwards.
     # Set explicitly so values saved in an old database (e.g. MaxObstacleHeight 0.5) can't override them.
-    Grid/CellSize: '0.10'
+    Grid/CellSize: '0.10' # tune to reduce compute
     Grid/MaxGroundAngle: '45'
     Grid/NormalK: '20'
     Grid/MinGroundHeight: '-0.3'
@@ -22,3 +22,4 @@ rtabmap:
     Grid/RayTracing: 'true'
     Grid/NoiseFilteringRadius: '0.0'  # off: one L1 scan is only ~2k points, so the filter deleted most far-away obstacles
     Grid/NoiseFilteringMinNeighbors: '3'
+    GridGlobal/ProbHit: '0.75'

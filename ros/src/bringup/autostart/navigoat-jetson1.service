@@ -1,0 +1,27 @@
+# Starts Jetson 1's navigation at boot: the same container and launch as by hand (bringup/README.md), without a screen.
+# install.sh fills in @REPO@ (where the repository is) and @DOCKER@ (the docker program) and installs it.
+[Unit]
+Description=naviGoat Jetson 1: jetson1_navigation.launch.py in the navigoat:dev container
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+# a container left over from before (a crash, or one started by hand) would block the name, so remove it first.
+# the - in front means: carry on if there wasn't one
+ExecStartPre=-@DOCKER@ rm -f navigoat-dev
+# named navigoat-dev like the one started by hand, so `docker exec -it navigoat-dev bash` works the same, and a second
+# launch can't be started next to it by mistake. --stop-signal SIGINT: stopping it is a Ctrl+C, so RTAB-Map saves the map
+ExecStart=@DOCKER@ run --rm --name navigoat-dev --network=host --ipc=host --runtime nvidia --gpus all --privileged \
+  -v /dev:/dev -v /run/dbus:/run/dbus --security-opt apparmor=unconfined --stop-signal SIGINT \
+  -v @REPO@:/workspace -w /workspace navigoat:dev \
+  bash -c "source install/setup.bash && exec ros2 launch bringup jetson1_navigation.launch.py"
+# give RTAB-Map time to save the map before docker kills it
+ExecStop=@DOCKER@ stop -t 30 navigoat-dev
+TimeoutStopSec=40
+# if it crashes, start it again 10 s later
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

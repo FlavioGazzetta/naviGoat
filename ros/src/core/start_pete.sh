@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts all of Pete on the Jetson with one command: the container (GPU, camera, sound), Ollama, and pete.launch.py.
+# Starts all of Pete on the Jetson with one command: the container (GPU, camera, sound), Ollama, and jetson2_perception.launch.py.
 #
 #   ros/src/core/start_pete.sh                 perception and the middleman, on another machine's camera topics
 #   ros/src/core/start_pete.sh camera:=true    also the camera's driver, when the camera is plugged into this machine
@@ -17,7 +17,7 @@
 #                                              Nav2. The built workspace (/workspace/install) is then sourced as well
 #   PETE_IMAGE=navigoat:gps ros/src/core/start_pete.sh gps:=true     another image, here the one with the GPS layer
 #
-# Any arguments go to pete.launch.py. The Anthropic API key is read from ~/pete.env (see pete.env.example);
+# Any arguments go to jetson2_perception.launch.py. The Anthropic API key is read from ~/pete.env (see pete.env.example);
 # without that file Pete uses the local model only. Ctrl+C stops everything.
 REPO=$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)
 VOICE_DIR=$REPO/ros/src/interaction/voice
@@ -40,7 +40,7 @@ OLLAMA='(ollama serve > /tmp/ollama.log 2>&1 &);'
 if [[ " $* " == *" local_llm:=false "* ]]; then OLLAMA=; fi
 
 # PETE_LAUNCH: another launch file than Pete's own; those need the workspace's packages (the base driver, Nav2 ...)
-LAUNCH=${PETE_LAUNCH:-core/launch/pete.launch.py}
+LAUNCH=${PETE_LAUNCH:-core/launch/jetson2_perception.launch.py}
 WORKSPACE=
 if [ -n "$PETE_LAUNCH" ]; then WORKSPACE='source /workspace/install/setup.bash &&'; fi
 

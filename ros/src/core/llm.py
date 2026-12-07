@@ -6,7 +6,7 @@ small local vision model through Ollama. Both get the same instructions, so the 
     ANTHROPIC_API_KEY   the key; without it only the local model is used
     PETE_CLOUD_MODEL    default claude-haiku-5-5
     PETE_LOCAL_MODEL    default the LFM2.5-VL 1.6B below
-    PETE_LOCAL_LLM      false: the local model is never loaded or asked (pete.launch.py's local_llm:=false), which frees
+    PETE_LOCAL_LLM      false: the local model is never loaded or asked (jetson2_perception.launch.py's local_llm:=false), which frees
                         about 0.9 GB. Claude then answers alone, and offline nothing does
 """
 

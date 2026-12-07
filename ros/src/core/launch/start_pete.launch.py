@@ -1,12 +1,12 @@
 """What start_pete.sh starts, as a launch file: the API key, Ollama, Whisper on the GPU (with voice:=true) and then
-pete.launch.py (camera, scene description, object detection, the middleman, and with their flags the voice, the people
+jetson2_perception.launch.py (camera, scene description, object detection, the middleman, and with their flags the voice, the people
 tracker, person following and GPS). Run it in a container that is already running:
 
     source /opt/ros/jazzy/setup.bash
     ros2 launch /workspace/ros/src/core/launch/start_pete.launch.py
     ros2 launch /workspace/ros/src/core/launch/start_pete.launch.py voice:=true
 
-Every argument of pete.launch.py works here under its own name.
+Every argument of jetson2_perception.launch.py works here under its own name.
 
 Two things a launch file cannot do, because they belong to the host and not to the container (start_pete.sh did them
 before it started the container):
@@ -30,7 +30,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 
 SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..'))  # ros/src
-PETE = os.path.join(SRC_DIR, 'core', 'launch', 'pete.launch.py')
+PETE = os.path.join(SRC_DIR, 'core', 'launch', 'jetson2_perception.launch.py')
 WHISPER_SERVER = os.path.join(SRC_DIR, 'interaction', 'voice', 'whisper_server.py')
 WHISPER_URL = 'http://127.0.0.1:8765'
 KEY_FILES = (os.path.join(SRC_DIR, '..', '..', 'pete.env'), os.path.expanduser('~/pete.env'))
@@ -69,7 +69,7 @@ def generate_launch_description():
         DeclareLaunchArgument('whisper_url', default_value=WHISPER_URL),
         DeclareLaunchArgument('whisper_model', default_value='base.en'),
         *key_from_file(),
-        # local_llm:=false (once pete.launch.py has that argument) also leaves Ollama out
+        # local_llm:=false (once jetson2_perception.launch.py has that argument) also leaves Ollama out
         ExecuteProcess(cmd=['bash', '-c', OLLAMA], output='screen',
                        condition=UnlessCondition(PythonExpression(["'", arg('local_llm', default='true'), "' == 'false'"]))),
 

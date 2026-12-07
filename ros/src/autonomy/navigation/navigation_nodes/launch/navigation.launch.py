@@ -1,6 +1,6 @@
 """Starts the navigation nodes: places_node, people_node and feedback_node.
 
-Nav2 and localisation must already be running; navigation_sim.launch.py starts everything in Gazebo."""
+Nav2 and localisation must already be running; simulation/launch/sim_navigation.launch.py starts everything in Gazebo."""
 
 # this launch file just starts our 3 python nodes, and passes them the launch arguments as ROS parameters.
 # you can give the arguments on the command line, e.g. ros2 launch .../navigation.launch.py use_sim_time:=true

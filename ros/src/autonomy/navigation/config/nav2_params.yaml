@@ -76,13 +76,18 @@ controller_server:
     progress_checker_plugins: ["progress_checker"]
     # two goal checkers: the behaviour tree picks one per goal (FollowPath's goal_checker_id), see general_goal_checker
     goal_checker_plugins: ["general_goal_checker", "precise_goal_checker"]
-    controller_plugins: ["FollowPath"]
+    # FollowPath = MPPI (default since Q). FollowPathRPP = the earlier Rotation Shim + Regulated Pure Pursuit. Both are
+    # loaded, so /controller_selector switches between them without a relaunch, from the next goal (README)
+    controller_plugins: ["FollowPath", "FollowPathRPP"]
     use_realtime_priority: false
 
     # Progress checker parameters
+    # Pose instead of Simple (as in sim): turning on the spot also counts as progress, so a slow turn towards a path
+    # behind the robot isn't taken for being stuck
     progress_checker:
-      plugin: "nav2_controller::SimpleProgressChecker"
+      plugin: "nav2_controller::PoseProgressChecker"
       required_movement_radius: 0.5
+      required_movement_angle: 0.5  # rad, about 30 degrees
       movement_time_allowance: 10.0
     # Goal checker parameters
     # precise_goal_checker: the default trees, so goals from RViz's 2D Goal Pose. The heading counts, so a goal can also
@@ -100,84 +105,45 @@ controller_server:
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25  # m: "arrived" = this close to the end of the path
       yaw_goal_tolerance: 3.15
-    # Path follower: Regulated Pure Pursuit, inside the Rotation Shim. Pure pursuit steers towards a point a little
-    # further along Nav2's path, so the robot drives the line that's drawn (MPPI only treated the path as one cost
-    # among many, and wandered off it). The shim first turns the robot on the spot to face the path when it points
-    # more than 45 degrees away, then hands over. Much lighter on the CPU than MPPI. It doesn't swerve around new
-    # obstacles: it slows down near them and stops before a collision, and the planner replans around them.
-    # The old MPPI settings are kept below as FollowPathMPPI (not loaded): to go back, swap the two names.
+    # MPPI (Q, 2026-12-06): samples ~1000 short trajectories 20 times a second and drives the best one. So it turns
+    # while it drives, steers around things that are only in the local costmap (the planner's map has no live
+    # obstacles, which is why RPP got stuck: it can only stop), and slows near obstacles by itself. The critic weights
+    # are the ones tuned in sim (the old nav2_sim_params.yaml), except two that need Hybrid-A*'s path headings: Smac 2D's paths
+    # have none, so PathAlign follows the points only and PathAngle just prefers facing along the path.
     FollowPath:
-      plugin: "nav2_rotation_shim_controller::RotationShimController"
-      primary_controller: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      # rotation shim
-      angular_dist_threshold: 0.785         # turn on the spot first if the path points more than 45 deg away
-      angular_disengage_threshold: 0.3      # stop turning once within ~17 deg, then follow the path
-      forward_sampling_distance: 0.5        # which point of the path to face
-      rotate_to_heading_angular_vel: 1.0    # rad/s while turning on the spot
-      max_angular_accel: 2.0
-      simulate_ahead_time: 1.0              # check the turn for collisions this far ahead
-      rotate_to_goal_heading: true          # was false: at the goal, turn on the spot to its heading. Only matters
-                                            # with precise_goal_checker (RViz goals); position-only goals end first
-      # regulated pure pursuit
-      desired_linear_vel: 0.3               # m/s, a walking pace for guiding
-      lookahead_dist: 0.6
-      min_lookahead_dist: 0.3
-      max_lookahead_dist: 0.9
-      lookahead_time: 1.5
-      use_velocity_scaled_lookahead_dist: true
-      transform_tolerance: 0.2
-      min_approach_linear_velocity: 0.05
-      approach_velocity_scaling_dist: 0.6   # slow down over the last 0.6 m before the goal
-      use_collision_detection: true         # stop if the next second of driving would hit something
-      max_allowed_time_to_collision_up_to_carrot: 1.0
-      use_regulated_linear_velocity_scaling: true       # slow down in tight turns
-      regulated_linear_scaling_min_radius: 0.9
-      regulated_linear_scaling_min_speed: 0.1
-      use_cost_regulated_linear_velocity_scaling: true  # slow down near obstacles
-      cost_scaling_dist: 0.2               # was 0.3: only slow down when really close, so it doesn't crawl past walls
-      cost_scaling_gain: 1.0
-      inflation_cost_scaling_factor: 5.0    # same as the costmaps' inflation cost_scaling_factor
-      use_fixed_curvature_lookahead: false
-      curvature_lookahead_dist: 0.6
-      use_rotate_to_heading: false          # the shim does the turning on the spot
-      rotate_to_heading_min_angle: 0.785
-      allow_reversing: false                # never back into the person holding the handle
-      max_robot_pose_search_dist: 10.0
-      interpolate_curvature_after_goal: false
-    FollowPathMPPI:
       plugin: "nav2_mppi_controller::MPPIController"
-      time_steps: 56
+      time_steps: 40           # x model_dt = 2 s ahead (sim: 56). Lighter for the Jetson
       model_dt: 0.05
-      batch_size: 2000
-      ax_max: 3.0
-      ax_min: -3.0
+      batch_size: 1000         # trajectories per cycle (sim: 2000). If the log says the control loop misses its
+                               # rate, try 600, or controller_frequency 15
+      iteration_count: 1
+      vx_max: 0.5              # m/s top speed (RPP was 0.3). The velocity smoother also caps at 0.5: raise both
+                               # together, the Pioneer tops out at ~0.7
+      vx_min: 0.0              # never reverses while driving: the person on the handle is behind. Recovery backs up
+      vy_max: 0.5              # unused with DiffDrive
+      wz_max: 1.9
+      vx_std: 0.4
+      vy_std: 0.2
+      wz_std: 0.4
+      ax_max: 1.0              # gentler than the sim's 3.0, for the person holding the handle
+      ax_min: -1.5
       ay_max: 3.0
       ay_min: -3.0
-      az_max: 3.5
-      vx_std: 0.2
-      vy_std: 0.2
-      wz_std: 0.6  # was 0.4: try more turning motions, so in-place turns are found more easily
-      vx_max: 0.5
-      vx_min: -0.35
-      vy_max: 0.5
-      wz_max: 1.9
-      iteration_count: 1
+      az_max: 2.5
       prune_distance: 1.7
       transform_tolerance: 0.1
       temperature: 0.3
       gamma: 0.015
       motion_model: "DiffDrive"
-      visualize: true
+      visualize: false         # true draws the sampled trajectories in RViz, at a CPU cost the Jetson can't spare
       regenerate_noises: true
       TrajectoryVisualizer:
         trajectory_step: 5
         time_step: 3
-      AckermannConstraints:
-        min_turning_r: 0.2
       critics: [
         "ConstraintCritic", "CostCritic", "GoalCritic",
         "GoalAngleCritic", "PathAlignCritic", "PathFollowCritic",
-        "PathAngleCritic", "PreferForwardCritic"]
+        "PathAngleCritic", "PreferForwardCritic", "TwirlingCritic"]
       ConstraintCritic:
         enabled: true
         cost_power: 1
@@ -188,7 +154,8 @@ controller_server:
         cost_weight: 5.0
         threshold_to_consider: 1.4
       GoalAngleCritic:
-        enabled: true
+        enabled: true          # turns to the goal's heading over the last 0.5 m: RViz goals need it
+                               # (precise_goal_checker). places_node's position-only goals end at the position anyway
         cost_power: 1
         cost_weight: 3.0
         threshold_to_consider: 0.5
@@ -203,7 +170,7 @@ controller_server:
         cost_weight: 3.81
         near_collision_cost: 253
         critical_cost: 300.0
-        consider_footprint: true  # check the whole footprint (camera nose included), not just the centre
+        consider_footprint: true   # checks the whole enclosure footprint, not just the centre
         collision_cost: 1000000.0
         near_goal_distance: 1.0
         trajectory_point_step: 2
@@ -211,15 +178,16 @@ controller_server:
         enabled: true
         cost_power: 1
         cost_weight: 14.0
-        max_path_occupancy_ratio: 0.05
+        max_path_occupancy_ratio: 0.05   # if more of the path than this is blocked, it stops pulling the robot onto
+                                         # it, so it can go around
         trajectory_point_step: 4
         threshold_to_consider: 0.5
         offset_from_furthest: 20
-        use_path_orientations: false
+        use_path_orientations: false     # sim: true, for Hybrid-A*'s headings. Smac 2D's paths have none
       PathFollowCritic:
         enabled: true
         cost_power: 1
-        cost_weight: 5.0
+        cost_weight: 25.0
         offset_from_furthest: 5
         threshold_to_consider: 1.4
       PathAngleCritic:
@@ -229,42 +197,104 @@ controller_server:
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 1.0
-        mode: 0
-      # TwirlingCritic:
-      #   enabled: true
-      #   twirling_cost_power: 1
-      #   twirling_cost_weight: 10.0
+        mode: 0                          # sim: 2 (Hybrid-A*'s headings). 0 = prefer facing along the path
+      # turning costs a little extra, so it curves instead of spinning. Keep it small: at 10 (sim) it slowed every
+      # turn to a crawl near the goal
+      TwirlingCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 2.0
+    # The earlier controller, kept so it can be switched back to at runtime (/controller_selector "FollowPathRPP").
+    # Path follower: Regulated Pure Pursuit, inside the Rotation Shim. Pure pursuit steers towards a point a little
+    # further along Nav2's path. The shim first turns the robot on the spot to face the path when it points far away,
+    # then hands over. It doesn't swerve around new obstacles: it stops before a collision and waits for a replan.
+    FollowPathRPP:
+      plugin: "nav2_rotation_shim_controller::RotationShimController"
+      primary_controller: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      # rotation shim
+      angular_dist_threshold: 1.2           # turn on the spot first only if the path points more than ~70 deg away
+                                            # (was 0.785, 45 deg: with replanning at 2 Hz it stopped to turn at
+                                            # every bend, so it turned and drove one after the other)
+      angular_disengage_threshold: 0.5      # stop turning once within ~30 deg (was 0.3), then follow the path
+      forward_sampling_distance: 0.5        # which point of the path to face
+      rotate_to_heading_angular_vel: 1.0    # rad/s while turning on the spot
+      max_angular_accel: 2.0
+      simulate_ahead_time: 1.0              # check the turn for collisions this far ahead
+      rotate_to_goal_heading: true          # was false: at the goal, turn on the spot to its heading. Only matters
+                                            # with precise_goal_checker (RViz goals); position-only goals end first
+      # regulated pure pursuit
+      desired_linear_vel: 0.5               # m/s (was 0.3): faster guiding pace, same as MPPI's vx_max
+      lookahead_dist: 0.6
+      min_lookahead_dist: 0.3
+      max_lookahead_dist: 0.9
+      lookahead_time: 1.5
+      use_velocity_scaled_lookahead_dist: true
+      transform_tolerance: 0.2
+      min_approach_linear_velocity: 0.05
+      approach_velocity_scaling_dist: 0.6   # slow down over the last 0.6 m before the goal
+      use_collision_detection: true         # stop if the next second of driving would hit something
+      max_allowed_time_to_collision_up_to_carrot: 1.0
+      use_regulated_linear_velocity_scaling: true       # slow down in tight turns
+      regulated_linear_scaling_min_radius: 0.5  # was 0.9: it slowed down in every gentle curve too
+      regulated_linear_scaling_min_speed: 0.1
+      # off (was true): it braked almost to a stop whenever it got near blue (inflation), then the next replan sent it
+      # another way. Blue is only cost, not an obstacle: drive through it at normal speed. It still stops for lethal
+      # cells (use_collision_detection) and still slows in tight turns and near the goal
+      use_cost_regulated_linear_velocity_scaling: false
+      cost_scaling_dist: 0.2               # was 0.3: only slow down when really close, so it doesn't crawl past walls
+      cost_scaling_gain: 1.0
+      inflation_cost_scaling_factor: 5.0    # same as the costmaps' inflation cost_scaling_factor
+      use_fixed_curvature_lookahead: false
+      curvature_lookahead_dist: 0.6
+      use_rotate_to_heading: false          # the shim does the turning on the spot
+      rotate_to_heading_min_angle: 0.785
+      allow_reversing: false                # never back into the person holding the handle
+      max_robot_pose_search_dist: 10.0
+      interpolate_curvature_after_goal: false
 
 # Updated the local cost map from a 2D costmap to our 3D point cloud
 local_costmap:
   local_costmap:
     ros__parameters:
       update_frequency: 5.0
-      publish_frequency: 2.0
+      publish_frequency: 5.0   # was 2.0: RViz showed it late; as often as it updates
       global_frame: odom
       robot_base_frame: base_link
       rolling_window: true
       width: 3
       height: 3
       resolution: 0.05
-      # Pioneer 3-AT body (~0.51 x 0.50 m, base_link in the middle), ~1 cm margin. x forward, y left.
-      # The camera is no longer sticking out the front, so no nose. If something is mounted past the body again, add it here.
-      footprint: "[[0.26, 0.26], [-0.26, 0.26], [-0.26, -0.26], [0.26, -0.26]]"
+      # Pioneer 3-AT with the enclosure, base_link in the middle, ~1 cm margin. x forward, y left.
+      # Sides: the enclosure blocks beside the wheels reach y = +-0.2945 (pioneer3at_lidar.xacro). Front: the camera's
+      # front edge at x ~0.30 (top_plate x 0.28 + 0.02). Back: the Pioneer's body, -0.25.
+      footprint: "[[0.31, 0.305], [-0.26, 0.305], [-0.26, -0.305], [0.31, -0.305]]"
       plugins: ["voxel_layer", "social_layer", "inflation_layer"]
       social_layer:  # the people from people_node.py and the social rules: see autonomy/navigation/README.md
         plugin: "social_layer::SocialLayer"
         people_topic: /people
         person_radius: 0.3          # m, lethal: the person themselves (the inflation layer adds the robot's size)
-        personal_space: 1.0         # m, where a person's cost has faded to 0
-        personal_space_cost: 150    # cost just outside person_radius. Under 253, so it is avoided but never blocks
+        walker_core: 0.85           # m, around someone walking (over min_speed 0.25 m/s) a disc at 253 (cyan in
+                                    # RViz, just under lethal): they can turn or speed up any moment. Not lethal, so
+                                    # the robot never gets stuck next to one, but MPPI keeps well out of it (Z)
+        personal_space: 1.3         # m, where a person's cost has faded to 0. Stays high through the middle (half
+                                    # of it 70% of the way out). The path keeps ~1.3 m from someone when there's
+                                    # room (was 1.0 m and fading fast: 1.0 m, like from a chair, X)
+        personal_space_cost: 252    # cost just outside person_radius, the most that isn't a wall: avoided but never
+                                    # blocks. Was 200 (Z)
         motion_stretch: 1.0         # m more personal space ahead of someone walking, per m/s
         group_distance: 2.2         # m, two people closer than this are together. Below ~1.9 m personal space alone
-                                    # already keeps the robot out of the gap, so this rule matters from ~1.9 m to here
-        group_cost: 220             # cost of the strip between two people together: go around them if possible
+                                    # already kept the robot out of the gap (measured with the old 1.0 m personal
+                                    # space, more now), so this rule matters from there to here
+        group_cost: 252             # all of the space between two people together (the circle with them on its edge):
+                                    # the most that isn't a wall (what it's worth to the planner: global costmap, Y).
+                                    # 220 on a 0.6 m strip was cut through once the paths got straighter (P, R)
         ignore_radius: 0.6          # m, people this close to the robot are left out (the person holding the handle)
-        prediction_time: 2.0        # s, how far ahead a walker's path is predicted (0 switches that rule off)
+        prediction_time: 4.0        # s, how far ahead a walker's path is predicted (0 switches that rule off). Was 2:
+                                    # at 0.5 m/s that's a 1 m strip fading to nothing, too short to change the path (W)
         prediction_width: 1.0       # m, width of the predicted path
-        prediction_cost: 200        # cost right in front of a walker, fading to 0 at the end of their predicted path
+        prediction_cost: 253        # the whole strip, cyan in RViz (just under lethal): MPPI keeps out of it. At
+                                    # 200 fading to 0 the robot drove into the walker's way. Not a wall (Z)
+        prediction_line: false      # no lethal line here: MPPI only needs the cyan, and a line would be a wall to it
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         # cost = 252 * exp(-5 * (distance - 0.26)). The radius is where that has faded to ~17, so there is no cliff at
@@ -284,17 +314,21 @@ local_costmap:
         observation_sources: lidar lidar_clearing
         # selected by use_depth_camera in navigation_robot.launch.py
         depth_camera:
-          topic: /camera/depth/points
+          topic: /navigation/camera_points   # the light cloud navigation_robot.launch.py makes from the depth image
           data_type: "PointCloud2"
-          min_obstacle_height: 0.05
+          min_obstacle_height: 0.10   # was 0.05: floor returns 5-16 cm high ~1 m ahead were marked as obstacles
           max_obstacle_height: 1.6
-          expected_update_rate: 0.5
+          # 0 = no staleness check. With 2.0, every gap in the Femto cloud over 2 s made the whole local costmap "not
+          # current" and the controller abort (`Costmap timed out waiting for update`, 8 aborts in one run). The cloud
+          # came at 0.6 Hz with gaps up to 4.4 s on the busy Jetson (2026-12-05). The lidar (10 Hz, all round) is the
+          # main live sensor; the camera's marks now just update whenever a frame arrives
+          expected_update_rate: 0.0
           marking: True
           clearing: False
           obstacle_min_range: 0.2
           obstacle_max_range: 2.5
         depth_camera_clearing:
-          topic: /camera/depth/points
+          topic: /navigation/camera_points   # the light cloud navigation_robot.launch.py makes from the depth image
           data_type: "PointCloud2"
           # use floor returns to clear old obstacles
           min_obstacle_height: -0.3
@@ -316,8 +350,10 @@ local_costmap:
           raytrace_min_range: 0.0
         lidar:
           # live cloud, so moving obstacles show up and get cleared. Not /unilidar/cloud_static: that one has moving
-          # objects removed, and only exists with mapping.launch.py filter:=object
-          topic: /unilidar/cloud/deskewed
+          # objects removed, and only exists with mapping.launch.py filter:=object. /unilidar/cloud_nav is the deskewed
+          # cloud without the wedge straight behind the robot (the handle and the hand on it), from the
+          # rear_cloud_filter_nav copy in navigation_robot.launch.py (nav_rear_filter_deg)
+          topic: /unilidar/cloud_nav
           max_obstacle_height: 2.0
           clearing: True
           marking: True
@@ -334,13 +370,14 @@ local_costmap:
 global_costmap:
   global_costmap:
     ros__parameters:
-      update_frequency: 3.0  # was 1.0: people were drawn up to 1 s late, and the planner plans on this costmap
-      publish_frequency: 1.0
+      update_frequency: 5.0  # was 3.0 (and 1.0 before): people were drawn late, and the planner plans on this costmap
+      publish_frequency: 5.0   # was 1.0: RViz showed it up to 1 s late. The whole map is sent each time
       global_frame: map
       robot_base_frame: base_link
-      # Pioneer 3-AT body (~0.51 x 0.50 m, base_link in the middle), ~1 cm margin. x forward, y left.
-      # The camera is no longer sticking out the front, so no nose. If something is mounted past the body again, add it here.
-      footprint: "[[0.26, 0.26], [-0.26, 0.26], [-0.26, -0.26], [0.26, -0.26]]"
+      # Pioneer 3-AT with the enclosure, base_link in the middle, ~1 cm margin. x forward, y left.
+      # Sides: the enclosure blocks beside the wheels reach y = +-0.2945 (pioneer3at_lidar.xacro). Front: the camera's
+      # front edge at x ~0.30 (top_plate x 0.28 + 0.02). Back: the Pioneer's body, -0.25.
+      footprint: "[[0.31, 0.305], [-0.26, 0.305], [-0.26, -0.305], [0.31, -0.305]]"
       resolution: 0.05
       track_unknown_space: true
       # no obstacle_layer (live lidar) in the global costmap: it places each scan using the robot's estimated position
@@ -353,16 +390,34 @@ global_costmap:
         plugin: "social_layer::SocialLayer"
         people_topic: /people
         person_radius: 0.3          # m, lethal: the person themselves (the inflation layer adds the robot's size)
-        personal_space: 1.0         # m, where a person's cost has faded to 0
-        personal_space_cost: 150    # cost just outside person_radius. Under 253, so it is avoided but never blocks
+        walker_core: 0.85           # m, around someone walking (over min_speed 0.25 m/s) a disc at 253 (cyan in
+                                    # RViz, just under lethal): they can turn or speed up any moment. Not lethal, so
+                                    # the robot never gets stuck next to one, but MPPI keeps well out of it (Z)
+        personal_space: 1.3         # m, where a person's cost has faded to 0. Stays high through the middle (half
+                                    # of it 70% of the way out). The path keeps ~1.3 m from someone when there's
+                                    # room (was 1.0 m and fading fast: 1.0 m, like from a chair, X)
+        personal_space_cost: 252    # cost just outside person_radius, the most that isn't a wall: avoided but never
+                                    # blocks. With the planner's cost_penalty 2.0 that's 3x the length near someone.
+                                    # At 100 (Y) the path squeezed between a person and a wall (0.9 m from them)
+                                    # rather than go round; at 252 it goes round and keeps 1.3 m (Z)
         motion_stretch: 1.0         # m more personal space ahead of someone walking, per m/s
         group_distance: 2.2         # m, two people closer than this are together. Below ~1.9 m personal space alone
-                                    # already keeps the robot out of the gap, so this rule matters from ~1.9 m to here
-        group_cost: 220             # cost of the strip between two people together: go around them if possible
+                                    # already kept the robot out of the gap (measured with the old 1.0 m personal
+                                    # space, more now), so this rule matters from there to here
+        group_cost: 252             # all of the space between two people together (the circle with them on its edge):
+                                    # the most that isn't a wall. With the planner's cost_penalty 2.0 each metre of
+                                    # it counts 3 m, worth a ~4 m detour across a 2 m gap (Y). At 1.0 it was ~2 m and
+                                    # the robot drove between two people when going round them cost more
         ignore_radius: 0.6          # m, people this close to the robot are left out (the person holding the handle)
-        prediction_time: 2.0        # s, how far ahead a walker's path is predicted (0 switches that rule off)
+        prediction_time: 4.0        # s, how far ahead a walker's path is predicted (0 switches that rule off). Was 2:
+                                    # at 0.5 m/s that's a 1 m strip fading to nothing, too short to change the path (W)
         prediction_width: 1.0       # m, width of the predicted path
-        prediction_cost: 200        # cost right in front of a walker, fading to 0 at the end of their predicted path
+        prediction_cost: 253        # the whole strip, cyan in RViz (just under lethal): the planner won't put the
+                                    # robot's centre on it. At 200 fading to 0 the robot drove into the walker's way (Z)
+        prediction_line: true       # a thin lethal line down the strip's middle, so Nav2 plans again as soon as it
+                                    # crosses the path: its path check only reacts to lethal under the robot's outline,
+                                    # cyan alone was ignored until the walker themselves reached the path (AB)
+        prediction_line_width: 0.15 # m, how wide that line is (was 1.5 cells, ~7.5 cm)
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -394,8 +449,10 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         # was 3.0 / 0.6: that cut off at cost ~91 -> 0 and kept paths far from walls. 5.0 / 0.9 is cheaper close to
         # walls (passes doorways and furniture more readily), and fades to ~10 at 0.9 m, so a corridor's middle is
-        # still a little cheaper than its sides. Only the footprint blocks
-        cost_scaling_factor: 5.0
+        # still a little cheaper than its sides. Only the footprint blocks.
+        # 6.5 (was 5.0, like the local costmap): the planner weighs costs x2 since Y, and fading faster brings the
+        # walls back to the same price: paths along a wall and past the box are the same as with 1.0 / 5.0 (sim)
+        cost_scaling_factor: 6.5
         inflation_radius: 0.9
       always_send_full_costmap: True
 
@@ -416,13 +473,52 @@ map_saver:
 planner_server:
   ros__parameters:
     expected_planner_frequency: 20.0
-    planner_plugins: ["GridBased"]
+    # GridBased = State Lattice (default since R). GridBased2D = the earlier Smac 2D. Both are loaded, so
+    # /planner_selector switches between them without a relaunch (README). ArrivalHeading only tells the
+    # position-only tree which way the robot will be facing when it arrives (see it below)
+    planner_plugins: ["GridBased", "GridBased2D", "ArrivalHeading"]
     costmap_update_timeout: 1.0
-    # Smac 2D instead of NavFn: NavFn treated unknown space like free floor (allow_unknown), so with this map (mostly
-    # unknown around the corridors) paths cut through unknown areas. Smac may still cross unknown space if it has to,
-    # but counts it as very expensive, prefers low-cost cells (cost_travel_multiplier: the middle of corridors, away
-    # from walls) and smooths its own path
+    # State Lattice (R, 2026-12-06): builds paths out of short moves the robot can really make (straight bits, arcs,
+    # turns on the spot) and checks the whole enclosure footprint at every heading. Smac 2D only checked the robot's
+    # centre against 0.26 m (the footprint's nearest edge, the back), so it planned through 0.52-0.61 m gaps the
+    # 0.61 m wide robot can't fit through, and the robot got stuck in front of them. Unlike Hybrid-A* (sim), the diff
+    # primitives can turn on the spot, so a goal behind the robot in a narrow corridor still plans. Forward only: the
+    # controller never reverses either
     GridBased:
+      plugin: "nav2_smac_planner::SmacPlannerLattice"
+      lattice_filepath: "/opt/ros/jazzy/share/nav2_smac_planner/sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json"
+      allow_unknown: true
+      tolerance: 0.5               # m: if the goal itself is blocked, plan to a free spot this close to it
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 3.0       # s. It only replans when the path is blocked or 5 s old (the trees), not twice a second
+      analytic_expansion_ratio: 3.5
+      analytic_expansion_max_length: 3.0
+      analytic_expansion_max_cost: 200.0
+      analytic_expansion_max_cost_override: false
+      allow_reverse_expansion: false
+      reverse_penalty: 2.0         # unused without reversing
+      change_penalty: 0.05
+      non_straight_penalty: 1.05
+      rotation_penalty: 5.0        # turning on the spot costs extra: only where a curve won't do
+      cost_penalty: 2.0            # how much a cell's cost counts against length: a 252 cell counts 1 + 2 = 3x.
+                                   # Was 1.0 (straighter paths, P), but then the group zone was only worth a ~2 m
+                                   # detour and the robot cut between two people (Y). The planner's costmap halves
+                                   # personal space and makes wall inflation fade faster, so only groups cost more
+      retrospective_penalty: 0.015
+      lookup_table_size: 20.0
+      cache_obstacle_heuristic: false
+      smooth_path: true
+      debug_visualizations: false
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+        do_refinement: true
+        refinement_num: 2
+    # The earlier planner, kept to switch back to at runtime (/planner_selector "GridBased2D").
+    GridBased2D:
       plugin: "nav2_smac_planner::SmacPlanner2D"
       tolerance: 0.5
       downsample_costmap: false
@@ -431,8 +527,32 @@ planner_server:
       max_iterations: 1000000
       max_on_approach_iterations: 1000
       max_planning_time: 2.0
-      cost_travel_multiplier: 2.0
+      # 0.5 (was 2.0): how much a cell's cost counts against the path's length. At 2.0 paths wound through the
+      # lowest-cost valleys between the inflation around corners, turning a lot where a nearly straight line was
+      # possible. Lower = shorter, straighter paths that still keep off walls (0 would hug them)
+      cost_travel_multiplier: 0.5
       use_final_approach_orientation: false
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+    # Only for goals where the heading doesn't count (voice, places, objects, points: the position-only tree). The
+    # Lattice always plans to arrive facing the goal's heading, and when the path comes in from another direction it
+    # draws a loop just before the goal to turn round. So that tree first asks this one for a quick 2D path, takes
+    # the direction its last bit comes in from (use_final_approach_orientation), and gives the Lattice that heading.
+    # cost_travel_multiplier 2.0 = the Lattice's cost_penalty, so both weigh costs the same and take the same way
+    ArrivalHeading:
+      plugin: "nav2_smac_planner::SmacPlanner2D"
+      tolerance: 0.5
+      downsample_costmap: false
+      downsampling_factor: 1
+      allow_unknown: true
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 1.0
+      cost_travel_multiplier: 2.0
+      use_final_approach_orientation: true
       smoother:
         max_iterations: 1000
         w_smooth: 0.3

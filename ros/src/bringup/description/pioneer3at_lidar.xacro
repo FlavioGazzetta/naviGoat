@@ -4,7 +4,7 @@
 
   <xacro:arg name="lidar_x" default="0"/>
   <xacro:arg name="lidar_y" default="0"/>
-  <xacro:arg name="lidar_z" default="0.225"/>
+  <xacro:arg name="lidar_z" default="0.39"/>
   <xacro:arg name="lidar_roll" default="0"/>
   <xacro:arg name="lidar_pitch" default="0"/>
   <xacro:arg name="lidar_yaw" default="0"/>
@@ -57,13 +57,42 @@
   </link>
 
   <joint name="top_plate_camera_joint" type="fixed">
-    <!-- camera on the robot, no longer sticking out the front. z, roll and pitch measured on 2026-11-20 by fitting a
-         plane to the floor in the live depth cloud: camera_link 0.61 m above the floor (tape: ~0.59 m to the camera's
-         centre), 4.6 deg down, -1.7 deg roll. Was z 0.160 and level, which put the floor ~10 cm low and tilted, so
-         the local costmap kept floor marks. x (0.20) is still a guess: the floor can't tell it -->
-    <origin xyz="0.20 0 0.336" rpy="-0.030 0.080 0"/>
+    <origin xyz="0.28 0 0.18" rpy="0 0 0"/>
     <parent link="top_plate"/>
     <child link="camera_link"/>
+  </joint>
+
+  <xacro:macro name="enclosure_block" params="x y">
+    <visual>
+      <origin xyz="${x} ${y} 0"/>
+      <geometry>
+        <box size="0.054 0.06 0.03"/>
+      </geometry>
+      <material name="enclosure_grey">
+        <color rgba="0.7 0.7 0.7 0.6"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="${x} ${y} 0"/>
+      <geometry>
+        <box size="0.054 0.06 0.03"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <!-- align blocks with wheel centres and start at outer tyre faces (y 0.2345). 6 cm wide (was 0.09), so they
+       reach y +-0.2945: the footprint in nav2_params.yaml uses that plus 1 cm -->
+  <link name="enclosure">
+    <xacro:enclosure_block x="0.135" y="0.2645"/>
+    <xacro:enclosure_block x="0.135" y="-0.2645"/>
+    <xacro:enclosure_block x="-0.134" y="0.2645"/>
+    <xacro:enclosure_block x="-0.134" y="-0.2645"/>
+  </link>
+
+  <joint name="base_enclosure_joint" type="fixed">
+    <origin xyz="0 0 0.111" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="enclosure"/>
   </joint>
 
   <link name="camera_color_optical_frame"/>

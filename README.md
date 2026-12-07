@@ -1,86 +1,126 @@
-# naviGoat
+# naviGoat: P3te, a socially aware guide robot
 
+P3te guides blind and visually impaired people around a building. It's a Pioneer 3-AT with a handle: you hold it, say
+where you want to go, and it takes you there, giving people their space. The handle vibrates before a turn, the
+wristband when someone is close.
+
+![Robot design](assets/full_cad.png)
+
+![GIF to record in RViz: "Pete, take me to the kitchen", the path appears and the robot drives there around a person](assets/take_me_to.gif)
+
+## What runs where
+
+| Machine | Runs | Started with |
+| --- | --- | --- |
+| Jetson 1 (navigation) | base, lidar, RTAB-Map, Nav2, navigation nodes, handle, wristband | `ros2 launch bringup jetson1_navigation.launch.py` |
+| Jetson 2 (perception) | camera, voice, middleman, YOLO, people tracker, LLM | `ros/src/core/start_pete.sh voice:=true people:=true follow_drive:=true` |
+| Laptop | RViz | `rviz2 -d ros/src/autonomy/navigation/config/robot.rviz` |
+
+The Jetsons are joined by an Ethernet cable. The laptop plugs into Jetson 1 by USB, or joins it over Wi-Fi
+([connecting and RViz](ros/src/autonomy/navigation/README.md#rviz-on-the-laptop)).
 
 ## Setup
 
-Update submodules to the versions recorded by the repository:
-
 ```bash
 git submodule update --init --recursive
-```
-
-### Build the image
-
-From the repository root:
-
-```bash
 docker build -f docker/Dockerfile.dev -t navigoat:dev .
 ```
+Add `--build-arg PETE=true` for perception ([perception README](ros/src/autonomy/perception/README.md)) and
+`--build-arg GPS=true` for GPS.
 
-### Start the container from a terminal
-
-From the repository root, allow the container to open GUI applications and start it. The lidar is mapped from `/dev/ttyUSB0` to `/dev/unilidar` and the Pioneer from `/dev/ttyUSB1` to `/dev/pioneer`. Replace the host USB paths as needed:
-
+Start the container from the repository folder (it gets mounted as `/workspace`):
 ```bash
-xhost +si:localuser:root
-docker run --rm -it --name navigoat-dev --network=host --security-opt apparmor=unconfined -v /run/dbus:/run/dbus --device=/dev/ttyACM0:/dev/handle --device=/dev/ttyUSB0:/dev/unilidar --device=/dev/ttyUSB1:/dev/pioneer -e DISPLAY -v "$PWD:/workspace" -v /tmp/.X11-unix:/tmp/.X11-unix:ro navigoat:dev bash
+docker run --rm -it --name navigoat-dev --network=host --ipc=host \
+  --runtime nvidia --gpus all --privileged -v /dev:/dev \
+  -v /run/dbus:/run/dbus --security-opt apparmor=unconfined \
+  -e DISPLAY -v "$PWD:/workspace" -w /workspace -v /tmp/.X11-unix:/tmp/.X11-unix:ro navigoat:dev bash
 ```
+- More terminals: `docker exec -it navigoat-dev bash`
+- No NVIDIA GPU (a laptop): leave out `--runtime nvidia --gpus all`
+- VS Code: **Dev Containers: Reopen in Container** builds and opens it for you
 
-For Pete (object finding and scene description), build with `--build-arg PETE=true` and pass the camera and GPU. `--gpus all` needs the NVIDIA Container Toolkit. See [ros/src/autonomy/perception/README.md](ros/src/autonomy/perception/README.md), including the Jetson build.
-
-```bash
-docker run --rm -it --name navigoat-dev --network=host --device=/dev/ttyUSB0:/dev/unilidar --device=/dev/ttyUSB1:/dev/pioneer --gpus all --device /dev/video0 -e DISPLAY -v "$PWD:/workspace" -v /tmp/.X11-unix:/tmp/.X11-unix:ro navigoat:dev bash
-```
-
-### Open in VS Code
-
-1. Open the repository folder in VS Code.
-2. Run Dev Containers: Reopen in Container from the Command Palette. VS Code builds the image automatically if needed.
-
-### Open the running container in a terminal
-
-Run on the host to open a shell in the running container:
-
-```bash
-docker exec -it navigoat-dev bash
-```
-
-### Build and run bringup
-
-Inside the container, from `/workspace`:
-
+Build once, inside the container:
 ```bash
 colcon build --packages-ignore unitree_lidar_ros unitree_lidar_sdk --symlink-install
 source install/setup.bash
-ros2 launch bringup launch.py database_path:=/workspace/ros/src/bringup/maps/lab.db
 ```
 
-This starts the whole robot: the base (motors turned on once it's connected), the lidar, RTAB-Map, Nav2, the
-navigation nodes, the handle and the wristband. `database_path` is the map: a new file makes a new map, an existing one
-continues it. On a finished map, add `mode:=localisation` to navigate on it without changing it. The places are saved
-next to the map (`lab.db` → `lab_places.yaml`).
-
-To run only the navigation part (no handle or wristband), with the same arguments:
+## Run Jetson 1
 
 ```bash
-ros2 launch /workspace/ros/src/autonomy/navigation/navigation_nodes/launch/navigation_robot.launch.py \
-  database_path:=/workspace/ros/src/bringup/maps/lab.db
+ros2 launch bringup jetson1_navigation.launch.py
 ```
 
-Useful arguments:
+Headless, everything on. The motors switch on once the base connects (`Connected to Imperial_3097` in the output).
 
-| Argument | Default | What it's for |
-| --- | --- | --- |
-| `mode` | `mapping` | `localisation` to navigate on a finished map |
-| `pioneer_port`, `lidar_port` | `/dev/pioneer`, `/dev/unilidar` | swap them (`pioneer_port:=/dev/unilidar lidar_port:=/dev/pioneer`) if the base or lidar don't connect because the container's USB numbers are swapped (see the [SLAM README](ros/src/autonomy/slam/README.md)) |
-| `filter` | `object` | `object` keeps moving people out of the map. The Nav2 costmaps still see them |
-| `enable_motors` | `true` | `false` to leave the motors off |
-| `rviz` | `false` | RTAB-Map's RViz on the Jetson. Heavy, so better run RViz on the laptop |
+- **Maps** are in `/workspace/map`: `<name>.db`, with its places in `<name>_places.yaml`. It opens the last map used
+  (`lab` the first time), and `map:=corridor` opens another. An existing map opens for localisation, a new name starts
+  mapping, `map_mode:=mapping` extends an existing one.
+- **Manual mode**: "Pete, manual mode" stops Nav2 and gives the wheels to a teleop on `/cmd_vel_teleop`. "Pete, exit
+  manual mode" (or any other request) hands back to Nav2.
+- **Turning parts off**: `use_lidar:=false`, `camera_obstacles:=false`, `local_obstacles:=false`, `handle:=false`,
+  `wristband:=false`.
+- **Stopping**: one Ctrl+C, then wait 10–15 s while RTAB-Map saves the map.
 
-Only one of these at a time: two launches start two base drivers on the same serial port, and neither works.
+One launch at a time: two base drivers on the same serial port both fail.
 
-## [Simulation](ros/src/simulation/README.md)
+## Commands
 
-## [GPS navigation](ros/src/autonomy/gps/README.md)
+```bash
+# go somewhere
+ros2 topic pub --once /navigation/goto_point   geometry_msgs/msg/PointStamped "{header: {frame_id: map}, point: {x: 1.0, y: 2.0}}"
+ros2 topic pub --once /navigation/goto         std_msgs/msg/String "{data: kitchen}"
+ros2 topic pub --once /navigation/cancel       std_msgs/msg/String "{data: stop}"
+# places, saved where the robot is now
+ros2 topic pub --once /navigation/save_place   std_msgs/msg/String "{data: kitchen}"
+ros2 topic pub --once /navigation/forget_place std_msgs/msg/String "{data: kitchen}"
+# maps and drive modes
+ros2 topic pub --once /navigation/use_map            std_msgs/msg/String "{data: corridor}"
+ros2 topic pub --once /navigation/drive_mode_command std_msgs/msg/String "{data: manual}"    # or auto
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/cmd_vel_teleop  # drive in manual mode
+# what it's doing
+ros2 topic echo /navigation/status std_msgs/msg/String --field data
+```
 
-Long walks outdoors: "GPS take me to ..." plans a route on OpenStreetMap and feeds Nav2 goals along it, stopping at every road crossing until the user's go. Build the image with `--build-arg GPS=true`.
+By voice: "Pete, remember this place as the kitchen", "Pete, take me to the kitchen", "Pete, manual mode".
+
+## Auto startup
+
+Jetson 1 starts `jetson1_navigation.launch.py` at boot once its service is installed: [bringup README](ros/src/bringup/README.md#at-boot). Not tried on the Jetson yet.
+
+Install it once, from the laptop plugged into Jetson 1 (it asks for the Jetson's password):
+```bash
+ssh -t navigoat@192.168.55.1 'sudo ~/naviGoat/ros/src/bringup/autostart/install.sh'
+```
+
+To run things by hand (your own `docker run` and launches), stop it first. From the laptop:
+```bash
+ssh -t navigoat@192.168.55.1 'sudo systemctl stop navigoat-jetson1'            # like Ctrl+C: the map is saved, ~15 s
+ssh -t navigoat@192.168.55.1 'sudo systemctl start navigoat-jetson1'           # back on (or reboot)
+ssh -t navigoat@192.168.55.1 'sudo systemctl restart navigoat-jetson1'         # e.g. the base was off at boot
+ssh -t navigoat@192.168.55.1 'sudo systemctl disable --now navigoat-jetson1'   # off, even after a reboot
+ssh navigoat@192.168.55.1 'journalctl -u navigoat-jetson1 -f'                  # its output
+```
+Already on the Jetson: the same without `ssh -t navigoat@192.168.55.1` and the quotes. Over Wi-Fi, the Jetson's address
+instead of `192.168.55.1`. `enable --now` turns the autostart back on.
+
+Stop it with `systemctl`, not `docker stop`, or systemd may restart it. While it runs, `docker exec -it navigoat-dev bash`
+is fine for looking at topics, just don't start a second launch. "Name already in use" on your `docker run` means it's
+still running.
+
+## More
+
+Each part, and who did it:
+
+- [Navigation and social navigation](ros/src/autonomy/navigation/README.md): Benoit Ben Moubamba (02225687)
+- [Simulation](ros/src/simulation/README.md): navigation and social navigation Benoit Ben Moubamba (02225687), SLAM
+  and Gazebo Max Ryan
+- [Mechanical design](mechanical_design/README.md)
+  - [External design](mechanical_design/external_design/): Benoit Ben Moubamba (02225687)
+  - [Handle](mechanical_design/handle/): Nabiha and Misha
+  - [Haptic stick](mechanical_design/haptic_stick/): Misha
+- [Jetson 2: voice, perception, middleman](ros/src/core/README.md): Lia and Flavio
+- [SLAM](ros/src/autonomy/slam/README.md): Max Ryan
+- [Handle and wristband](ros/src/interaction/README.md): handle Nabiha and Misha, wristband Maciej
+- [GPS navigation](ros/src/autonomy/gps/README.md): Antek. Long walks outdoors. "GPS take me to ..." plans a route on
+  OpenStreetMap and stops at every road crossing until the user says go

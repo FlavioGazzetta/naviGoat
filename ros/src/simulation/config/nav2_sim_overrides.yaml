@@ -1,0 +1,45 @@
+# What the simulation changes in the robot's Nav2 params (autonomy/navigation/config/nav2_params.yaml). Only frames,
+# topics and sensors: everything else (planner, controller, costmaps, speeds) is the robot's own tuning, so the
+# simulation tests what the robot drives. sim_navigation.launch.py loads the robot's file, then this one on top.
+
+# Gazebo's frames are pioneer3at/odom and pioneer3at/base_link (the robot has odom and base_link)
+bt_navigator:
+  ros__parameters:
+    robot_base_frame: pioneer3at/base_link
+
+behavior_server:
+  ros__parameters:
+    local_frame: pioneer3at/odom
+    robot_base_frame: pioneer3at/base_link
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      robot_base_frame: pioneer3at/base_link
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      global_frame: pioneer3at/odom
+      robot_base_frame: pioneer3at/base_link
+      voxel_layer:
+        # the lidar only: the robot reads a filtered copy (/unilidar/cloud_nav, without the handle behind it) and a
+        # camera cloud made from the real camera's depth image, neither of which Gazebo has
+        observation_sources: lidar lidar_clearing
+        lidar:
+          topic: /unilidar/cloud
+          min_obstacle_height: 0.05  # Gazebo's lidar also sees the floor, the real one only looks up
+        lidar_clearing:
+          topic: /unilidar/cloud
+
+# Gazebo drives the robot from /model/pioneer3at/cmd_vel (the robot's base listens to /cmd_vel)
+collision_monitor:
+  ros__parameters:
+    base_frame_id: pioneer3at/base_link
+    odom_frame_id: pioneer3at/odom
+    cmd_vel_out_topic: /model/pioneer3at/cmd_vel
+
+docking_server:
+  ros__parameters:
+    base_frame: pioneer3at/base_link
+    fixed_frame: pioneer3at/odom

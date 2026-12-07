@@ -1,6 +1,6 @@
 <!--
-  Nav2's default navigate_through_poses_w_replanning_and_recovery.xml, without the Spin and BackUp recoveries.
-  Same behaviour as navigate_to_pose_no_spin.xml: when stuck, clear the costmaps, stand still, retry, then fail.
+  Nav2's default navigate_through_poses_w_replanning_and_recovery.xml, without the Spin recovery, and with only a short BackUp.
+  Same behaviour as navigate_to_pose_no_spin.xml: when stuck, back up 20 cm, clear the costmaps, stand still, retry, then fail.
 
   FollowPath uses precise_goal_checker: the goal's heading counts, so RViz's 2D Goal Pose can also turn the robot
   on the spot. places_node sends its goals with navigate_to_pose_position_only.xml instead.
@@ -35,10 +35,24 @@
         <Fallback>
           <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
           <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+          <!-- also recover (back up, clear, wait, retry) when the planner had no TF (202: a localisation blip) or
+               took the start or goal for an obstacle (205, 206: e.g. a localisation offset next to a wall).
+               Nav2's own check leaves these out, so the goal used to fail at once, without trying anything (R) -->
+          <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="202;205;206"/>
+          <!-- and when the controller lost TF while driving (102: e.g. RTAB-Map's map -> odom a few ms late). Without
+               this the goal ended at once and Pete said he couldn't get there, a second before TF was back (V) -->
+          <AreErrorCodesPresent error_code="{follow_path_error_code}" error_codes_to_check="102"/>
         </Fallback>
         <ReactiveFallback name="RecoveryFallback">
           <GoalUpdated/>
           <Sequence name="StopAndWait">
+            <!-- a short, slow back-up first (20 cm at 5 cm/s), so the next try can start from somewhere free. At most
+                 number_of_retries (3) times per goal = 60 cm. Before clearing the costmaps, so its collision check still
+                 has the obstacles. If it can't back up (something behind in the local costmap), it just skips it -->
+            <Fallback name="ShortBackUp">
+              <BackUp backup_dist="0.2" backup_speed="0.05"/>
+              <AlwaysSuccess/>
+            </Fallback>
             <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
             <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             <Wait wait_duration="3.0"/>

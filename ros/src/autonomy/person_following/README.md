@@ -82,7 +82,7 @@ the shared YOLO server and tracker to become ready. For microphone testing add
 If starting within an existing compatible container instead, source ROS and run:
 
 ```bash
-ros2 launch /workspace/ros/src/core/launch/pete.launch.py \
+ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py \
   people:=true people_max_age:=2.0 use_qwen:=false
 ```
 
