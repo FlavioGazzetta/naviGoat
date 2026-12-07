@@ -11,7 +11,7 @@ const int deadzone = 10 ;                // % around centre treated as 0
 const int raw_min = 0 ;                  // lowest reading at full push
 const int raw_max = 4095 ;               // highest reading at full push
 const bool invertX = false ;             // flip if left/right is backwards
-const bool invertY = false ;             // flip if forward/back is backwards
+const bool invertY = true ;             // flip if forward/back is backwards
 const unsigned long send_period = 50 ;   // ms between messages (20 per s)
 
 int centreX = 2048 ;
