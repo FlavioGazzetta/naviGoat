@@ -117,8 +117,10 @@ class PeopleNode(Node):
         # parameters (see the README)
         self.map_frame = self.declare_parameter('map_frame', 'map').value
         self.camera_frame = self.declare_parameter('camera_frame', 'camera_link').value  # the tracker's x forward, y left
-        self.track_timeout = self.declare_parameter('track_timeout', 0.5).value  # s: then a walker we lost is dropped
-        self.remember_for = self.declare_parameter('remember_for', 3.0).value  # s: how long standing people are kept
+        # s: then a walker we lost is dropped. Was 0.5: the real tracker misses people for longer than that, and its
+        # position jumps can make someone standing look like they walk, so people vanished from the costmaps
+        self.track_timeout = self.declare_parameter('track_timeout', 1.5).value
+        self.remember_for = self.declare_parameter('remember_for', 5.0).value  # s: how long standing people are kept (was 3)
         # people the camera can't see right now, close to the robot, are kept longer (see where_from_camera). the camera
         # sees about +-40 deg (Femto Bolt, colour) out to the range the tracker still finds people at
         self.camera_half_fov = math.radians(self.declare_parameter('camera_half_fov_deg', 40.0).value)

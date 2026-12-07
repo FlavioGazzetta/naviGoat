@@ -17,9 +17,16 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('port', default_value=PIONEER_PORT, description='default: /dev/pioneer if it exists, else the by-id name'),
         DeclareLaunchArgument('enable_motors', default_value='true'),
+        # The base's own speed limit. The driver's default is 0.5 m/s, which capped the robot whatever Nav2 asked for.
+        # 0.7 = MPPI's vx_max and the velocity smoother's limit in nav2_params.yaml: change all three together.
+        # The firmware won't go above 1.5 m/s anyway
+        DeclareLaunchArgument('max_xspeed', default_value='0.7', description='top speed of the base, m/s'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('p2os_bringup'), 'launch', 'p2os_driver_launch.py'])),
-            launch_arguments={'port': LaunchConfiguration('port')}.items(),
+            launch_arguments={
+                'port': LaunchConfiguration('port'),
+                'max_xspeed': LaunchConfiguration('max_xspeed'),
+            }.items(),
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare('p2os_bringup'), 'launch', 'enable_motors_launch.py'])),
