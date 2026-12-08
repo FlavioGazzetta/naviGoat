@@ -125,9 +125,12 @@ def generate_launch_description():
                               description='false: only the map and people in the costmaps, no lidar or camera obstacles'),
         DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none'],
                               description="the mapping cloud's filter (rear: without the handle behind the robot)"),
-        DeclareLaunchArgument('handle', default_value='true', choices=['true', 'false']),
+        # changed until new handle printed 
+        DeclareLaunchArgument('handle', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('handle_port', default_value=HANDLE_PORT),
         DeclareLaunchArgument('wristband', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('joystick', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('joystick_port', default_value='/dev/ttyACM0'),
 
         OpaqueFunction(function=launch_jetson1),
         # the handle (its vibration, and whether it's held) and the wristband (its vibration, over Bluetooth)
@@ -136,4 +139,8 @@ def generate_launch_description():
              condition=IfCondition(LaunchConfiguration('handle'))),
         Node(package='wristband_nodes', executable='ble_bridge', output='screen',
              condition=IfCondition(LaunchConfiguration('wristband'))),
+        # the joystick for manual mode: speeds on /cmd_vel_teleop, mode_manager uses them only in manual mode
+        Node(package='handle_nodes', executable='joystick_manualmode', output='screen',
+             parameters=[{'port': LaunchConfiguration('joystick_port')}],
+             condition=IfCondition(LaunchConfiguration('joystick'))),
     ])

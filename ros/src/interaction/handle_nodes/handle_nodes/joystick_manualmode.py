@@ -1,64 +1,102 @@
 #!/usr/bin/env python3
+"""
+Joystick for manual mode: reads the joystick ESP over USB serial and publishes speeds for the base.
+
+The ESP sends:
+    <j:x,y>   stick position, x (right +) and y (forward +) from -joy_max to joy_max, 20 times a second
+    <b:1>     stick button pressed (<b:0> released)
+
+This node:
+    - turns <j:x,y> into a Twist on /cmd_vel_teleop, all the time. Benoit's mode_manager only passes it to the
+      wheels in manual mode ("Pete, manual mode"), so the joystick does nothing in auto
+    - cycles the speed low -> medium -> high -> low each time the button is pressed
+    - sends a stop if the joystick goes quiet for `timeout` seconds
+    - keeps trying to open the port if the ESP is unplugged or plugged in late
+
+Run:
+    ros2 run handle_nodes joystick_manualmode
+    python3 joystick_manualmode.py --ros-args -p port:=/dev/ttyACM0      (without building)
+"""
+
 import re
 
 import rclpy
 import serial
 from geometry_msgs.msg import Twist, TwistStamped
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_msgs.msg import Bool
 
 MSG_RE = re.compile(r"<([a-z]):([^>]*)>")
+SPEED_NAMES = ["low", "medium", "high"]
 
 
-class JoySerialBridge(Node):
+class JoystickManualMode(Node):
     def __init__(self):
         super().__init__("joystick_manualmode")
 
         self.declare_parameter("port", "/dev/ttyACM0")
         self.declare_parameter("baud", 115200)
-        self.declare_parameter("cmd_vel_topic", "/cmd_vel")
-        self.declare_parameter("stamped", False)       # True if the base expects TwistStamped
-        self.declare_parameter("max_linear", 0.3)      # m/s, matches the report's safety cap
-        self.declare_parameter("max_angular", 0.6)     # rad/s
-        self.declare_parameter("timeout", 0.3)         # s without <j:..> before stopping
-        self.declare_parameter("start_manual", False)  # start in manual mode?
-        self.declare_parameter("joy_max", 255)         # full-stick value sent by the ESP
+        self.declare_parameter("cmd_vel_topic", "/cmd_vel_teleop")   
+        self.declare_parameter("stamped", False)                     
+        self.declare_parameter("linear_speeds", [0.15, 0.3, 0.5])    
+        self.declare_parameter("angular_speeds", [0.3, 0.5, 0.8])    
+        self.declare_parameter("start_speed", 0)                     # 0 = low, 1 = medium, 2 = high
+        self.declare_parameter("timeout", 0.3)                       
+        self.declare_parameter("joy_max", 255)                       
 
         p = lambda n: self.get_parameter(n).value
-        self.max_lin = float(p("max_linear"))
-        self.max_ang = float(p("max_angular"))
-        self.timeout = float(p("timeout"))
+        self.port = p("port")
+        self.baud = int(p("baud"))
         self.stamped = bool(p("stamped"))
-        self.manual = bool(p("start_manual"))
+        self.linear_speeds = [float(v) for v in p("linear_speeds")]
+        self.angular_speeds = [float(v) for v in p("angular_speeds")]
+        self.timeout = float(p("timeout"))
         self.joy_max = float(p("joy_max"))
+        levels = min(len(self.linear_speeds), len(self.angular_speeds))
+        self.speed = max(0, min(levels - 1, int(p("start_speed"))))
+        self.levels = levels
 
         msg_type = TwistStamped if self.stamped else Twist
         self.cmd_pub = self.create_publisher(msg_type, p("cmd_vel_topic"), 10)
-        self.mode_pub = self.create_publisher(Bool, "/manual_mode", 10)
 
-        self.ser = serial.Serial(p("port"), int(p("baud")), timeout=0)
+        self.ser = None
         self.buf = ""
         self.last_joy = self.get_clock().now()
         self.stopped = True
 
         self.create_timer(0.01, self.read_serial)   
         self.create_timer(0.05, self.watchdog)      
-        self.publish_mode()
+        self.create_timer(1.0, self.open_port)      
+        self.open_port()
         self.get_logger().info(
-            f"Listening on {p('port')}, manual mode {'ON' if self.manual else 'OFF'} "
-            "(press the joystick to toggle)"
+            f"Publishing on {p('cmd_vel_topic')}, speed {self.speed_name()} "
+            "(press the stick to change speed)"
         )
 
+    def open_port(self):
+        if self.ser is not None:
+            return
+        try:
+            self.ser = serial.Serial(self.port, self.baud, timeout=0)
+            self.buf = ""
+            self.get_logger().info(f"Joystick connected on {self.port}")
+        except serial.SerialException:
+            self.ser = None   # not plugged in yet: try again in a second, without filling the log
+
     def read_serial(self):
+        if self.ser is None:
+            return
         try:
             data = self.ser.read(self.ser.in_waiting or 1)
-        except serial.SerialException as e:
-            self.get_logger().error(f"Serial error: {e}")
+        except (serial.SerialException, OSError):
+            self.get_logger().warn(f"Joystick on {self.port} disconnected - stopping")
+            self.ser = None
             self.send_twist(0.0, 0.0)
             return
         if not data:
             return
         self.buf += data.decode(errors="ignore")
+        
         last_end = 0
         for m in MSG_RE.finditer(self.buf):
             self.handle_message(m.group(1), m.group(2))
@@ -72,29 +110,27 @@ class JoySerialBridge(Node):
             except ValueError:
                 return
             self.last_joy = self.get_clock().now()
-            if self.manual:
-                m = self.joy_max
-                x = max(-m, min(m, x))
-                y = max(-m, min(m, y))
-                lin = y / m * self.max_lin
-                ang = -x / m * self.max_ang         
-                self.send_twist(lin, ang)
+            m = self.joy_max
+            x = max(-m, min(m, x))
+            y = max(-m, min(m, y))
+            lin = y / m * self.linear_speeds[self.speed]
+            ang = -x / m * self.angular_speeds[self.speed]   # stick right -> turn right
+            self.send_twist(lin, ang)
         elif kind == "b" and value == "1":
-            self.manual = not self.manual
-            self.send_twist(0.0, 0.0)               
-            self.publish_mode()
-            self.get_logger().info(f"Manual mode {'ON' if self.manual else 'OFF'}")
+            self.speed = (self.speed + 1) % self.levels      # low -> medium -> high -> low
+            self.get_logger().info(f"Speed {self.speed_name()}")
 
-    
+    def speed_name(self):
+        return SPEED_NAMES[self.speed] if self.speed < len(SPEED_NAMES) else str(self.speed + 1)
+
     def watchdog(self):
-        if not self.manual or self.stopped:
+        if self.stopped:
             return
         age = (self.get_clock().now() - self.last_joy).nanoseconds / 1e9
         if age > self.timeout:
             self.get_logger().warn("Joystick messages lost - stopping")
             self.send_twist(0.0, 0.0)
 
-    
     def send_twist(self, lin, ang):
         if self.stamped:
             msg = TwistStamped()
@@ -108,25 +144,25 @@ class JoySerialBridge(Node):
         self.cmd_pub.publish(msg)
         self.stopped = (lin == 0.0 and ang == 0.0)
 
-    def publish_mode(self):
-        self.mode_pub.publish(Bool(data=self.manual))
-
-    def destroy_node(self):
-        try:
-            self.send_twist(0.0, 0.0)
+    def close(self):
+        if rclpy.ok():
+            try:
+                self.send_twist(0.0, 0.0)
+            except Exception:
+                pass
+        if self.ser is not None:
             self.ser.close()
-        finally:
-            super().destroy_node()
 
 
 def main():
     rclpy.init()
-    node = JoySerialBridge()
+    node = JoystickManualMode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node.close()
         node.destroy_node()
         rclpy.try_shutdown()
 

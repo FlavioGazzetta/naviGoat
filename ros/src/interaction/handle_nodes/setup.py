@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'serial_bridge = handle_nodes.serial_bridge:main',
+            'joystick_manualmode = handle_nodes.joystick_manualmode:main',
         ],
     },
 )
