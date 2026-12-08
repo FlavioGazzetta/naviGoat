@@ -10,7 +10,8 @@ This node:
     - turns <j:x,y> into a Twist on /cmd_vel_teleop, all the time. Benoit's mode_manager only passes it to the
       wheels in manual mode ("Pete, manual mode"), so the joystick does nothing in auto
     - turns the stick's directions by `stick_rotation` degrees clockwise first (90 by default, for how the stick is
-      mounted): pushing it forward turns right, right drives backward, back turns left, left drives forward
+      mounted), then swaps forward and backward (`reverse_forward`, on by default): pushing it forward turns right,
+      right drives forward, back turns left, left drives backward
     - cycles the speed low -> medium -> high -> low each time the button is pressed
     - sends a stop if the joystick goes quiet for `timeout` seconds
     - keeps trying to open the port if the ESP is unplugged or plugged in late
@@ -46,6 +47,7 @@ class JoystickManualMode(Node):
         self.declare_parameter("timeout", 0.3)                       
         self.declare_parameter("joy_max", 255)
         self.declare_parameter("stick_rotation", 90)                 # degrees clockwise: 0, 90, 180 or 270
+        self.declare_parameter("reverse_forward", True)              # swap forward and backward (after the turn)
 
         p = lambda n: self.get_parameter(n).value
         self.port = p("port")
@@ -56,6 +58,7 @@ class JoystickManualMode(Node):
         self.timeout = float(p("timeout"))
         self.joy_max = float(p("joy_max"))
         self.stick_turns = (int(p("stick_rotation")) // 90) % 4     # how many quarter turns clockwise
+        self.reverse_forward = bool(p("reverse_forward"))
         levels = min(len(self.linear_speeds), len(self.angular_speeds))
         self.speed = max(0, min(levels - 1, int(p("start_speed"))))
         self.levels = levels
@@ -122,6 +125,9 @@ class JoystickManualMode(Node):
             for _ in range(self.stick_turns):
                 x, y = y, -x
             lin = y / m * self.linear_speeds[self.speed]
+            # with the stick as it is mounted, forward and backward still came out the wrong way round after the turn
+            if self.reverse_forward:
+                lin = -lin
             ang = -x / m * self.angular_speeds[self.speed]   # stick right -> turn right
             self.send_twist(lin, ang)
         elif kind == "b" and value == "1":
