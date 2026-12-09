@@ -33,7 +33,10 @@ esac
 # 1. install chrony. apt removes systemd-timesyncd for it, the two can't run together
 DEB=$(ls "$HERE"/chrony_*.deb 2>/dev/null | head -1)
 if [ -n "$DEB" ]; then
-  apt-get install -y "$DEB"  # from the file next to this script
+  # from the file next to this script. When apt's list knows that exact version, apt still wants to download it from
+  # the internet instead of using the file (seen on Jetson 2). Put in apt's download folder, it counts as downloaded
+  cp "$DEB" /var/cache/apt/archives/
+  apt-get install -y --no-download "$DEB"
 else
   apt-get install -y chrony  # from the internet
 fi
