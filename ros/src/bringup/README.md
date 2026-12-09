@@ -24,5 +24,20 @@ journalctl -u navigoat-jetson1 -f                  # its output
 sudo systemctl stop navigoat-jetson1               # stop it (the map is saved), e.g. to start things by hand
 sudo systemctl disable --now navigoat-jetson1      # no more autostart
 ```
-Not tried on the Jetson yet. Still to set up with Jetson 2: the same clock on both (they start at 1970 after a
-reboot), and the same `ROS_DOMAIN_ID`.
+Not tried on the Jetson yet. Still to set up with Jetson 2: the same `ROS_DOMAIN_ID`.
+
+## The same clock on both Jetsons
+
+A Jetson starts in 1970 after a reboot and only gets the right time from the internet, so with one of them offline their
+clocks are years apart, and anything stamped on one Jetson and checked on the other fails (person following said "There
+is a problem with person tracking"). [autostart/time_sync.sh](autostart/time_sync.sh) swaps Ubuntu's time service for
+chrony on both, and each asks the other over the cable: one with the internet passes its time on, and with neither
+online Jetson 2 takes Jetson 1's clock. Run it once on each, it needs no internet if chrony's package file is next to it:
+```bash
+apt-get download chrony                 # on a Jetson with the internet, in the script's folder (or copy the file there)
+sudo ./time_sync.sh jetson1             # on Jetson 1
+sudo ./time_sync.sh jetson2             # on Jetson 2
+chronyc sources                         # where the time comes from: '^*' is the one in use
+date -u                                 # on both: the same to the second
+```
+`wait_for_jetson2.sh` then waits (at most a minute) for chrony to have the real time, from the internet or from Jetson 2.

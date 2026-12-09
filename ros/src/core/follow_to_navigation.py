@@ -2,8 +2,9 @@
 """Makes the robot drive while following: hands person following's spots to navigation, the way object detection hands
 it an object's position.
 
-Person following (autonomy/person_following, run as a preview) works out a spot one metre short of the person,
-relative to the camera, and publishes it on /person_following/goal_preview. This node passes each spot on to
+Person following (autonomy/person_following, run as a preview) works out a spot 0.7 m short of the person, relative to
+the camera (about 40 cm between the robot's front and them: follow_distance in jetson2_perception.launch.py), and
+publishes it on /person_following/goal_preview. This node passes each spot on to
 /navigation/goto_point, where navigation's places node puts it on the map with the robot's own transforms and sends
 Nav2 there; a newer spot replaces the one being driven to. When following ends (the person is lost, "stop", another
 mode) it sends /navigation/cancel, so the robot does not finish the drive to the last spot.
