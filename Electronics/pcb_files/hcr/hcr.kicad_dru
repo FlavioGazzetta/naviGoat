@@ -1,0 +1,12 @@
+(version 1)
+
+(rule "PCB Train Express drill range"
+  (constraint hole_size (min 0.5mm) (max 6.5mm)))
+
+(rule "PCB Train Express plated through holes only"
+  (condition "A.Pad_Type == 'NPTH, mechanical'")
+  (constraint disallow pad))
+
+(rule "PCB Train Express through vias only"
+  (condition "A.Type == 'Via' && A.Via_Type != 'Through'")
+  (constraint disallow via))

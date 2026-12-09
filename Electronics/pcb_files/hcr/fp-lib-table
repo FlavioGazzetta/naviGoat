@@ -1,0 +1,5 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "Uniwerek") (type "KiCad") (uri "C:/Users/macie/Desktop/naviGoat/pcb_files/lib/uniwerek_kicad_footprints (1)/uniwerek_footprints/Uniwerek.pretty") (options "") (descr ""))
+	(lib (name "LM3671_Module") (type "KiCad") (uri "C:/Users/macie/Desktop/naviGoat/pcb_files/lib/lm3671_kicad/lm3671_kicad/LM3671_Module.pretty") (options "") (descr ""))
+)

@@ -1,0 +1,35 @@
+PCB Train Express fabrication settings
+=====================================
+Service checked: 29 November 2026
+https://www.pcbtrain.co.uk/products-and-services/pcbtrain-express/
+
+Board: hcr.kicad_pcb, 2 copper layers, 1.6 mm thick.
+Outline: rectangular, 69.025 x 24.200 mm; no internal routed cut-outs.
+
+Routing constraints:
+- Minimum track width and copper clearance: 0.20 mm.
+- Drill range: 0.50 to 6.50 mm (enforced in hcr.kicad_dru).
+- Default through via: 0.90 mm copper diameter / 0.50 mm drill.
+  This gives a 0.20 mm nominal copper annulus for new vias.
+- Only through vias and plated through holes are permitted.
+- U2's former non-plated mounting hole is now plated, with a 2.50 mm
+  drill and 2.90 mm copper pad. The local library footprint matches.
+  Account for plating when checking mechanical fit.
+
+Fabrication output:
+- Plot ONLY F.Cu, B.Cu and Edge.Cuts (saved plot selection).
+- Generate plated Excellon drill data, including vias and mounting holes.
+- Do not supply F.Mask, B.Mask, F.SilkS, B.SilkS or paste layers.
+  Mask/silkscreen geometry remains in the design for reference and for
+  other fabrication services; Express supplies neither mask nor legend.
+- Order single boards, 2 layers, 1.6 mm, immersion silver, no solder
+  resist, no legend, all holes plated. Panels are not supported.
+
+READINESS: This saved board has no routed tracks or vias. Finish routing
+and rerun KiCad DRC with zone refill and schematic parity before ordering.
+The diagnostic report pcbtrain-express-drc.json is not fabrication data.
+PCB Train Express does not electrically test 2-layer boards.
+
+Reload the project/board from disk if it was open during these changes.
+Pre-change board/project copies are in .history with the name
+hcr.before-pcbtrain-express.*.

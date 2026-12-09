@@ -1,0 +1,12 @@
+(kicad_symbol_lib (version 20231120) (generator "kicad_symbol_editor")
+(symbol "Adafruit_2745_LM3671" (pin_names (offset 0.5)) (in_bom yes) (on_board yes)
+(property "Reference" "U" (at 0 7.62 0) (effects (font (size 1.27 1.27))))
+(property "Value" "Adafruit_2745_LM3671" (at 0 5.08 0) (effects (font (size 1.27 1.27))))
+(property "Footprint" "LM3671_Module:Adafruit_LM3671_2745_HeaderMount" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))
+(symbol "Adafruit_2745_LM3671_0_1" (rectangle (start -7.62 3.81) (end 7.62 -7.62) (stroke (width .254) (type default)) (fill (type background))))
+(symbol "Adafruit_2745_LM3671_1_1"
+(pin input line (at -12.7 -2.54 0) (length 5.08) (name "EN" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1)))))
+(pin power_in line (at -12.7 0 0) (length 5.08) (name "VIN" (effects (font (size 1 1)))) (number "2" (effects (font (size 1 1)))))
+(pin power_out line (at 12.7 0 180) (length 5.08) (name "3V3" (effects (font (size 1 1)))) (number "3" (effects (font (size 1 1)))))
+(pin power_in line (at 0 -12.7 90) (length 5.08) (name "GND" (effects (font (size 1 1)))) (number "4" (effects (font (size 1 1)))))
+)))
