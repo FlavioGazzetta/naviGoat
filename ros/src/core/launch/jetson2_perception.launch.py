@@ -20,7 +20,7 @@ def generate_launch_description():
     people = lambda *command: ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', *command], cwd=people_dir, output='screen',
                                              condition=IfCondition(PythonExpression(['('] + is_true('people') + [' or '] + is_true('follow') + [') and '] + is_true('tracker'))))
     # Person following (autonomy/person_following): locks onto the nearest tracked person when the middleman says
-    # "follow" and works out a spot one metre short of them, relative to the camera. It runs as a preview, which only
+    # "follow" and works out a spot follow_distance short of them, relative to the camera. It runs as a preview, which only
     # publishes that spot (/person_following/goal_preview), needs no map and cannot move anything.
     # follow_drive:=true also starts follow_to_navigation.py, which hands each spot to navigation (/navigation/goto_point),
     # the way object detection hands it an object's position. Navigation puts it on the map and drives there, so it needs
@@ -29,6 +29,7 @@ def generate_launch_description():
     follow_script = os.path.join(src, 'autonomy', 'person_following', 'ros_nav2_follow.py')
     following = ExecuteProcess(
         cmd=['python3', '-B', '-u', follow_script, '--input-timeout', arg('follow_input_timeout'),
+             '--following-distance', arg('follow_distance'),
              '--global-frame', 'camera_link', '--base-frame', 'camera_link'], output='screen', condition=IfCondition(arg('follow')))
     follow_drive = ExecuteProcess(
         cmd=['python3', '-u', os.path.join(src, 'core', 'follow_to_navigation.py')], output='screen',
@@ -81,6 +82,10 @@ def generate_launch_description():
         DeclareLaunchArgument('people_max_age', default_value='1.0'),  # seconds to retain an unobserved track; following uses 2.0
         DeclareLaunchArgument('follow', default_value=arg('people')),  # person following starts with the tracker; follow:=false leaves it out
         DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the spots to navigation (the robot moves)
+        # How far short of the person the spot is, in metres (was 1.0). Navigation parks the robot's centre on the spot, and
+        # its front is 0.31 m ahead of the centre (the footprint in nav2_params.yaml), so 0.7 leaves about 40 cm between the
+        # front and the person. Nav2 counts as arrived up to 0.25 m before the spot, so it can also stop a bit further back
+        DeclareLaunchArgument('follow_distance', default_value='0.7'),
         DeclareLaunchArgument('gps', default_value='false'),  # true also starts the GPS layer ("GPS take me to ...")
         DeclareLaunchArgument('gps_port', default_value='/dev/ttyTHS1'),  # the receiver's serial port (pins 8 and 10)
         DeclareLaunchArgument('gps_sim', default_value='false'),  # true: with its simulated robot, GPS and Nav2 (needs guide_sim built)
