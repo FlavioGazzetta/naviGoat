@@ -5,20 +5,30 @@ from goal_generator import FollowingGoal, GoalConfig, GoalGenerator, camera_poin
 
 
 class GoalGeneratorTests(unittest.TestCase):
-    def test_stands_one_metre_short_of_person_and_faces_them(self):
+    def test_stands_forty_centimetres_short_of_person_and_faces_them(self):
         action, goal = GoalGenerator().update((0, 0), (3, 0), 0)
         self.assertEqual(action, "send")
-        self.assertEqual(goal, FollowingGoal(2, 0, 0))
+        self.assertEqual(goal, FollowingGoal(2.6, 0, 0))
 
     def test_standoff_with_offset_robot_and_diagonal_target(self):
         _, goal = GoalGenerator().update((2, 3), (5, 7), 0)
-        self.assertAlmostEqual(math.hypot(goal.x - 5, goal.y - 7), 1)
+        self.assertAlmostEqual(math.hypot(goal.x - 5, goal.y - 7), 0.4)
         self.assertAlmostEqual(goal.yaw, math.atan2(4, 3))
 
     def test_nearby_person_requests_hold_without_retreat(self):
-        for target in ((0, 0), (0.5, 0), (1.15, 0), (0, 1)):
+        for target in ((0, 0), (0.4, 0), (0.45, 0), (0, 0.4), (0.24, 0.32)):
             with self.subTest(target=target):
                 self.assertEqual(GoalGenerator().update((0, 0), target, 0), ("hold", None))
+
+    def test_person_just_outside_five_centimetre_tolerance_requests_a_goal(self):
+        action, goal = GoalGenerator().update((0, 0), (0.46, 0), 0)
+        self.assertEqual(action, "send")
+        self.assertAlmostEqual(goal.x, 0.06)
+        self.assertAlmostEqual(0.46 - goal.x, 0.4)
+
+    def test_following_distance_can_still_be_overridden(self):
+        action, goal = GoalGenerator(GoalConfig(distance_m=1.0)).update((0, 0), (3, 0), 0)
+        self.assertEqual((action, goal), ("send", FollowingGoal(2, 0, 0)))
 
     def test_goal_updates_are_limited_to_two_hz(self):
         planner = GoalGenerator()
@@ -45,7 +55,7 @@ class GoalGeneratorTests(unittest.TestCase):
     def test_hold_then_return_can_issue_same_goal_again(self):
         planner = GoalGenerator()
         planner.update((0, 0), (3, 0), 0)
-        planner.update((2.1, 0), (3, 0), 0.5)
+        planner.update((2.6, 0), (3, 0), 0.5)
         self.assertEqual(planner.update((0, 0), (3, 0), 1)[0], "send")
 
     def test_reset_allows_new_session_to_send_immediately(self):

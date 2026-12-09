@@ -1,7 +1,7 @@
 # Person following
 
 Select the nearest confirmed, observed person when enabled, retain that track
-ID, and generate destinations about one metre behind them. Nav2 handles path
+ID, and generate destinations about 40 cm behind them. Nav2 handles path
 planning and velocities. This subsystem reuses the team's shared person tracks;
 it does not load YOLO, run a camera driver or publish `cmd_vel`.
 
@@ -10,7 +10,7 @@ Camera → shared YOLO server → person tracker → /social_perception/tracks
                                                        ↓
 Lia's middleman → /middleman/mode → person following: select + monitor target
                                                        ↓ capture-time TF
-                                             one-metre standoff goal
+                                             0.4-metre standoff goal
                                                        ↓
                                      /person_following/goal_preview
                                                        ↓ --execute-nav2 only
@@ -159,8 +159,9 @@ ros2 topic hz /social_perception/tracks
 | `/person_following/set_enabled` | `std_srvs/SetBool` service | Manual enable/disable for tests |
 | `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Optional navigation goals and cancellation |
 
-An empty-target follow command enables acquisition. A named contact is rejected
-until identity recognition exists. Stop or a different mode disables following.
+Every follow command enables nearest-person acquisition. The middleman sends an
+empty target, and following ignores target text from other command publishers.
+No contact-name selection is performed. Stop or a different mode disables following.
 Request IDs prevent old/duplicate failures from ending a newer session; both
 middleman and following need the updated code. Following does not publish
 `/middleman/done`: reaching an intermediate goal does not finish following or say
@@ -170,9 +171,13 @@ middleman and following need the updated code. Following does not publish
 
 - Select the nearest confirmed, observed ID by horizontal camera range once;
   a closer newcomer cannot replace it. Predicted tracks cannot refresh sightings.
-- Generate a goal one metre from the target, on the robot's side and facing it.
-  This is radial distance from `base_link`, not front-edge clearance. Within
-  1.15 m, cancel navigation and hold instead of requesting retreat.
+- Generate a goal 0.4 m from the target, on the robot's side and facing it.
+  The holding tolerance is 0.05 m, so request a hold within 0.45 m instead of
+  requesting retreat. Distance is radial from the configured reference origin:
+  `base_link` in direct Nav2 mode, or `camera_link` in the shared camera-preview
+  and navigation-bridge path. It is not front-edge clearance. The bridge's
+  forwarding of hold/cancel decisions still needs fixing before physical
+  stopping can be relied on.
 - Check state and freshness at 20 Hz. Send goal updates at most 2 Hz, with
   0.15 m position / 0.2 rad heading thresholds. Status is sent on events and
   approximately twice per second.

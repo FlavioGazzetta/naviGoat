@@ -16,7 +16,7 @@ def main():
     # ID 7 starts nearer. ID 8 later approaches, without replacing the target.
     samples = [((7, 2, 0), (8, 3, 0))] * 3
     samples += [((7, 2.4, 0.3), (8, 1.2, 0)), (), ()]
-    samples += [((7, 2.4, 0.3), (8, 1.2, 0)), ((7, 0.8, 0),)]
+    samples += [((7, 2.4, 0.3), (8, 1.2, 0)), ((7, 0.2, 0),)]
     samples += [()] * 8 + [((7, 2, 0),)]
     print("Dummy data; map goals only. No ROS or hardware. Camera is 0.2 m ahead of base.")
     print(" t(s)  State               ID  Navigation decision / goal (x, y, yaw)")

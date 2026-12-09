@@ -138,13 +138,29 @@ class VoiceFollowingTests(unittest.TestCase):
         self.assertEqual(result.target_id, 7)
         self.assertEqual(result.state, FollowingState.FOLLOWING)
 
-    def test_named_contact_is_rejected_instead_of_following_nearest(self):
-        output, _ = self.speech("pete follow alice")
-        self.assertEqual(output.event, "unsupported_target")
-        self.assertEqual(output.state, FollowingState.IDLE)
-        decision = self.middleman.following_status(self.bridge.status_payload(output))
-        self.assertEqual(decision.mode, Mode.IDLE)
-        self.assertIn("named contact", decision.reply)
+    def test_following_mode_phrases_acquire_nearest_without_returning_middleman_to_idle(self):
+        for text in ("hey pete go into person following mode", "pete follow mode",
+                     "pete start following", "pete follow alice"):
+            with self.subTest(text=text):
+                self.setUp()
+                output, command = self.speech(text)
+                self.assertEqual(command["target"], "")
+                self.assertEqual(output.state, FollowingState.ACQUIRING)
+                self.assertEqual(output.event, "enabled")
+                output = self.observe(0)
+                self.assertEqual(output.state, FollowingState.FOLLOWING)
+                self.assertEqual(output.target_id, 7)
+                self.assertIsNone(self.middleman.following_status(self.bridge.status_payload(output)))
+                self.assertEqual(self.middleman.mode, Mode.FOLLOW)
+
+    def test_incoming_follow_target_text_does_not_prevent_nearest_selection(self):
+        for target in ("alice", "mode"):
+            with self.subTest(target=target):
+                self.setUp()
+                command = mode_payload("follow", target=target, request_id="test-follow")
+                output = self.bridge.handle_command(json.dumps(command))
+                self.assertEqual(output.state, FollowingState.ACQUIRING)
+                self.assertEqual(self.observe(0).target_id, 7)
 
     def test_manual_session_status_does_not_change_middleman(self):
         self.middleman.handle("pete start following")

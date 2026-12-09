@@ -20,7 +20,7 @@ def generate_launch_description():
     people = lambda *command: ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', *command], cwd=people_dir, output='screen',
                                              condition=IfCondition(PythonExpression(['('] + is_true('people') + [' or '] + is_true('follow') + [') and '] + is_true('tracker'))))
     # Person following (autonomy/person_following): locks onto the nearest tracked person when the middleman says
-    # "follow" and works out a spot one metre short of them, relative to the camera. It runs as a preview, which only
+    # "follow" and works out a spot 40 cm short of them, relative to the camera. It runs as a preview, which only
     # publishes that spot (/person_following/goal_preview), needs no map and cannot move anything.
     # follow_drive:=true also starts follow_to_navigation.py, which hands each spot to navigation (/navigation/goto_point),
     # the way object detection hands it an object's position. Navigation puts it on the map and drives there, so it needs

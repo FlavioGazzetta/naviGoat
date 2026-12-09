@@ -11,7 +11,7 @@ CASES = [
     ("don't follow me", Mode.IDLE, ''),
     ('follow this person', Mode.FOLLOW, ''),
     ('keep following him', Mode.FOLLOW, ''),
-    ('pete follow Alice', Mode.FOLLOW, 'alice'),
+    ('pete follow Alice', Mode.FOLLOW, ''),
     ('follow me to the kitchen', Mode.LOCATION, 'kitchen'),
     ('take me to the bathroom', Mode.LOCATION, 'bathroom'),
     ('take me to the toilet', Mode.LOCATION, 'bathroom'),
@@ -426,6 +426,21 @@ class MiddlemanTest(unittest.TestCase):
     def test_follow_follow_is_not_a_name(self):
         decision = classify('Pete, follow, follow.')
         self.assertEqual((decision.mode, decision.target, decision.reply), (Mode.FOLLOW, '', 'Following.'))
+
+    def test_following_mode_phrases_never_extract_a_person_name(self):
+        for text in ('hey pete go into person following mode', 'pete person following mode',
+                     'pete enter following mode', 'pete follow mode', 'pete start following',
+                     'pete follow Alice', 'pete follow the person named Alice'):
+            with self.subTest(text):
+                decision = classify(text)
+                self.assertEqual((decision.mode, decision.target, decision.reply),
+                                 (Mode.FOLLOW, '', 'Following.'))
+                self.assertFalse(decision.stop)
+
+    def test_follow_decision_ignores_a_model_supplied_target(self):
+        decision = middleman.decision_from_mode('follow', 'alice', 'follow mode', middleman.LOCATIONS, {})
+        self.assertEqual((decision.mode, decision.target, decision.reply),
+                         (Mode.FOLLOW, '', 'Following.'))
 
     def test_names_whisper_writes_for_pret_and_the_library(self):
         for text, place in (('go to press', 'pret'), ('go to Abdu-Salam Library', 'abdus salam library'),

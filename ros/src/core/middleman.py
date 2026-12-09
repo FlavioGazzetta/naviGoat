@@ -2,7 +2,7 @@
 
 Modes (the middleman only handles going somewhere, following, and stopping):
 
-    "follow Alice" / "follow him"    -> FOLLOW    Pete follows another person: a name, or '' for the one in the frame
+    "start following" / "follow mode" -> FOLLOW   Select the nearest confirmed person, then retain their track ID
     "take me to the chair"           -> OBJECT    (guide the user to a stored object)
     "take me to the bathroom"        -> LOCATION  (a stored location on the map)
     "GPS take me to 12 Main Street"  -> GPS       (only when the user says "GPS")
@@ -78,7 +78,7 @@ class Mode(Enum):
 class Decision:
     mode: Optional[Mode]  # None: no mode change (a reply to speak, or text for perception)
     intent: str = ''  # 'goto' for OBJECT, LOCATION and GPS; '' otherwise
-    target: str = ''  # FOLLOW: the name of the person for Pete to follow, or '' for the person in the frame
+    target: str = ''  # Destination for goal modes; always empty for FOLLOW (selection belongs to following).
     text: str = ''
     stop: bool = False  # True for a stop request, mode is IDLE
     reply: str = ''  # what Pete says out loud
@@ -128,9 +128,8 @@ _GPS_TARGET = re.compile(r"\bgps\b.*?\b(to|towards)\b(?P<target>.*)")
 # "GPS, I'm at the library": where the user is now, for the GPS layer to start its routes from when it has no fix
 _GPS_HERE = re.compile(r"\bgps\b.*?\b(?:(?:i'm|im|i am|we're|we are) (?:now |currently |standing |right now )*(?:at|in|inside|outside|near|next to|by)"
                        r"|(?:my|our) (?:location|position) is(?: at| in)?|start(?:ing)? from)\b(?P<target>.*)")
-# Pete follows another person; the user follows Pete. Users are not expected to say "follow me".
+# Following always selects the nearest person; words after "follow" are not person names.
 _FOLLOW = re.compile(r"\bfollow(ing)?\b")
-_FOLLOW_NAME = re.compile(r"\bfollow(ing)? (?!(me|him|her|them|us|that|this|the|a|my|it|follow|following|please|now|again|too)\b)(?P<target>[a-z]+)")
 _GUIDE = re.compile(r"\b(bring|take|lead|guide|walk|go|get|navigate|head)( me)? (to|towards)\b(?P<target>.*)")
 _FOLLOW_TO = re.compile(r"\b(follow(ing)?|(come|walk|stay) with me)\b.*?\b(to|towards)\b(?P<target>.*)")
 _GO_HOME = re.compile(r"\b(bring|take|lead|guide|walk|go|get)( me)? (?P<target>home)\b")
@@ -293,9 +292,9 @@ def gps_decision(target, text):
     return Decision(Mode.GPS, 'goto', target, text, reply=f'GPS to {target}.')
 
 
-def follow_decision(target, text):
-    """Pete follows another person: the one named, or the one in the frame."""
-    return Decision(Mode.FOLLOW, target=target, text=text, reply=f'Following {target}.' if target else 'Following.')
+def follow_decision(text):
+    """Enable nearest-person selection without interpreting a contact name."""
+    return Decision(Mode.FOLLOW, text=text, reply='Following.')
 
 
 def manual_decision(text):
@@ -356,7 +355,7 @@ def decision_from_mode(mode, target, text, locations, saved, match='', confidenc
     if mode == 'help':
         return Decision(Mode.HELP, text=text, reply='Calling for help.')
     if mode == 'follow':
-        return follow_decision(target, text)
+        return follow_decision(text)
     if mode == 'manual':
         return manual_decision(text)
     if mode == 'perception':
@@ -540,8 +539,7 @@ def classify_by_rules(text, locations=LOCATIONS, require_wake_word=False, saved=
     if target := find_target(text, (_GUIDE, _GO_HOME, _FOLLOW_TO)):
         return resolve(target, text, locations, saved)  # a destination beats "follow"
     if _FOLLOW.search(text):
-        name = _FOLLOW_NAME.search(text)
-        return follow_decision(name.group('target') if name else '', text)
+        return follow_decision(text)
     if _SCENE.search(text):
         return to_perception(text)
     return Decision(None, text=text, reply="Say that again.")
@@ -653,7 +651,6 @@ class Middleman:
             'target_lost': 'I lost the person. Following stopped.',
             'input_stale': 'Person tracking stopped updating. Following stopped.',
             'input_fault': 'There is a problem with person tracking. Following stopped.',
-            'unsupported_target': 'Following a named contact is not available yet.',
             'command_invalid': 'The following command was invalid. Following stopped.',
             'disabled': 'Stopped following.',
             'transform_unavailable': 'The navigation position is unavailable. Following stopped.',

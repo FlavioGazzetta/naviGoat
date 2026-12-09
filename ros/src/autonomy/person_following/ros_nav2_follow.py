@@ -37,7 +37,7 @@ def main():
     parser.add_argument("--base-frame", default="base_link")
     parser.add_argument("--camera-frame", default="camera_link")
     parser.add_argument("--action-name", default="navigate_to_pose")
-    parser.add_argument("--following-distance", type=positive_number, default=1.0)
+    parser.add_argument("--following-distance", type=positive_number, default=GoalConfig().distance_m)
     parser.add_argument("--goal-hz", type=positive_number, default=2.0)
     parser.add_argument("--control-hz", type=positive_number, default=20.0)
     parser.add_argument("--input-timeout", type=positive_number, default=0.5)

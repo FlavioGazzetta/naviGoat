@@ -13,8 +13,8 @@ class FollowingGoal:
 
 @dataclass(frozen=True)
 class GoalConfig:
-    distance_m: float = 1.0
-    tolerance_m: float = 0.15
+    distance_m: float = 0.4
+    tolerance_m: float = 0.05
     update_hz: float = 2.0
     movement_threshold_m: float = 0.15
     heading_threshold_rad: float = 0.2

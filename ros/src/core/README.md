@@ -38,13 +38,18 @@ The other parameter is `use_qwen` (default `false`): let Qwen match a need to a 
 
 Following commands now include a unique `request_id`. The following runner
 echoes it on `/person_following/status`. A matching terminal event in state
-`IDLE` (`target_lost`, `input_stale`, `input_fault`, `unsupported_target`,
+`IDLE` (`target_lost`, `input_stale`, `input_fault`,
 `command_invalid`, `disabled`, `transform_unavailable`, `navigation_unavailable`,
 `navigation_failed`, or `navigation_cancel_failed`) ends that follow request and publishes its
 explanation on `/pete/response`. Progress, old-session messages and duplicates
 are ignored; following failures do not use the arrival handler. Both nodes need
 the updated code. See [the following integration test](../autonomy/person_following/README.md#lias-voicemiddleman-connection)
 for typed-speech testing without a robot.
+
+Following always selects the nearest confirmed, observed person when activated,
+then retains that track ID. Phrases such as "start following" and "go into person
+following mode" send an empty `target`; words after "follow" are not parsed as a
+contact name.
 
 ## Running it
 

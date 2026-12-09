@@ -48,8 +48,8 @@ class FollowingModeBridge:
             return self._snapshot()
         self._seen_follow_requests.add(request_id)
         self.request_id = request_id
-        if target.strip():
-            return replace(self.machine.disable(), event="unsupported_target")
+        # Keep the shared command schema, but ignore target text: following
+        # always selects the nearest person and never interprets a contact name.
         # Repeating 'follow' while active keeps the selected person. A stopped
         # session acquires anew only after a genuinely new command.
         return self.machine.enable()

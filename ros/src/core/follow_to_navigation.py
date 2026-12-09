@@ -2,7 +2,7 @@
 """Makes the robot drive while following: hands person following's spots to navigation, the way object detection hands
 it an object's position.
 
-Person following (autonomy/person_following, run as a preview) works out a spot one metre short of the person,
+Person following (autonomy/person_following, run as a preview) works out a spot 40 cm short of the person,
 relative to the camera, and publishes it on /person_following/goal_preview. This node passes each spot on to
 /navigation/goto_point, where navigation's places node puts it on the map with the robot's own transforms and sends
 Nav2 there; a newer spot replaces the one being driven to. When following ends (the person is lost, "stop", another
