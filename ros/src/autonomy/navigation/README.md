@@ -52,6 +52,10 @@ while the map saves.
 
 From the repository folder on the laptop. Pick one way per laptop: both build into `build/` and `install/`.
 
+First, the cable: the Jetson's navigation must start while the laptop's cable is plugged in, or RViz stays empty. After
+a reboot without the laptop plugged in, run `sudo systemctl restart navigoat-jetson1` on the Jetson once the cable is
+in (see "RViz stays empty" below). RViz itself can be started at any time.
+
 **Without Docker** (ROS Jazzy installed):
 ```bash
 source /opt/ros/jazzy/setup.bash
