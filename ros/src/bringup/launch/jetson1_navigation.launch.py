@@ -86,6 +86,7 @@ def launch_jetson1(context):
             'camera_obstacles': value(context, 'camera_obstacles'),
             'local_obstacles': value(context, 'local_obstacles'),
             'filter': value(context, 'filter'),
+            'base_cmd_vel_topic': '/cmd_vel_selected',
             # the camera, YOLO and the people tracker are on Jetson 2: start none of them here. With camera:=true the
             # camera is plugged into this Jetson and all three start here (SLAM stays on the lidar)
             'use_depth_camera': 'false',

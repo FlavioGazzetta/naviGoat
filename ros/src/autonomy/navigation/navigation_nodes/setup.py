@@ -6,7 +6,7 @@ package_name = 'navigation_nodes'
 setup(
     name=package_name,
     version='0.0.1',
-    py_modules=['places_node', 'people_node', 'feedback_node'],
+    py_modules=['places_node', 'people_node', 'feedback_node', 'drive_selector', 'mode_manager'],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
@@ -22,6 +22,7 @@ setup(
             'places_node = places_node:main',
             'people_node = people_node:main',
             'feedback_node = feedback_node:main',
+            'mode_manager = mode_manager:main',
         ],
     },
 )

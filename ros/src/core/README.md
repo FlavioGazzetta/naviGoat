@@ -105,6 +105,11 @@ ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py
 | `use_qwen` | `true` | as above. Here it is on by default: Ollama runs in the same container for scene description, so the middleman shares that loaded Qwen |
 | `people` | `false` | `true` also starts the people tracker (`femto_person_tracker`, publishes `/social_perception/tracks`) and its dashboard, from [social_perception](../autonomy/perception/social_perception). They use the camera Pete already runs, and the tracker uses perception's [YOLO server](../autonomy/perception/yolo_server.py) instead of loading its own model. Needs the `SOCIAL=true` image |
 | `people_max_age` | `1.0` | seconds the tracker retains a missed track; use `2.0` with person following to match its two-second loss window |
+| `follow` | same as `people` | starts one following runner using the shared tracks |
+| `follow_backend` | `nav2` | `nav2` keeps goal following; `velocity` selects the independent reactive controller |
+| `follow_drive` | `false` | enables movement for the selected backend; otherwise preview only |
+| `follow_distance` | `0.4` | camera-relative target separation in metres for either backend |
+| `follow_input_timeout` | `1.0` | maximum tracking age / stream gap for the shared following launch |
 | `people_port` | `8766` | the dashboard's port. Not 8765: that is Whisper's |
 | `voice` | `false` | `true` also starts the voice node. It needs the `VOICE=true` image and the host's sound socket (see `start_voice_ros.sh`); the voice launch file starts the middleman itself, so it is never started twice |
 | `whisper_url`, `listen`, `device` | as in the voice launch file | passed on to the voice node |
@@ -124,8 +129,10 @@ Tested: the rules, with unit tests (they cover the rules, the matching of mis-he
 Not tested:
 - The object search against Flavio's real `object_detection.py` (YOLO). It needs the Jetson's memory sorted out first.
 - Person following consumes `/middleman/mode` and reports failures on
-  `/person_following/status`. It has an offline goal demo and a ROS runner
-  (preview by default; Nav2 actions require `--execute-nav2`). Other modes'
+  `/person_following/status`. `follow_backend:=nav2|velocity` selects independent
+  runners; preview is the default and `follow_drive:=true` enables movement.
+  The velocity backend needs the updated managed-base selector on Jetson 1.
+  See [person following](../autonomy/person_following/README.md). Other modes'
   arrival reporting uses `/middleman/done`.
 - Navigation's places_node and the [GPS layer](../autonomy/gps/README.md) also read `/middleman/mode` and publish
   `/middleman/done`; the GPS layer also sends `/middleman/failed` (tested with its simulator).

@@ -1,234 +1,178 @@
-# Person following
+# Person following: two independent backends
 
-Select the nearest confirmed, observed person when enabled, retain that track
-ID, and generate destinations about 40 cm behind them. Nav2 handles path
-planning and velocities. This subsystem reuses the team's shared person tracks;
-it does not load YOLO, run a camera driver or publish `cmd_vel`.
+Use one launch file and select `follow_backend:=nav2` (default) or
+`follow_backend:=velocity`. Exactly one following runner starts. Both reuse the
+shared camera, YOLO server and person tracks, plus the middleman's command/status
+protocol. Neither backend loads another detection model.
 
-```text
-Camera → shared YOLO server → person tracker → /social_perception/tracks
-                                                       ↓
-Lia's middleman → /middleman/mode → person following: select + monitor target
-                                                       ↓ capture-time TF
-                                             0.4-metre standoff goal
-                                                       ↓
-                                     /person_following/goal_preview
-                                                       ↓ --execute-nav2 only
-                                            NavigateToPose → Nav2 → base
-```
+Both select the nearest confirmed, observed person once and retain the track ID.
+Both target a 0.4 m camera-relative separation with 0.05 m holding tolerance.
+That is distance from the camera origin in this shared launch, not clearance from
+the front of the robot. Actual physical distance still depends on the camera
+mount, tracking quality and motion-control behaviour.
 
-Preview is the default. Actual navigation requires `--execute-nav2`. Run one
-following runner at a time. Laptop tests pass; live ROS, Jetson and moving-robot
-behaviour still need validation.
+## Choose the backend
 
-## Files
-
-| File | Responsibility |
-| --- | --- |
-| `state_machine.py` | Enable/disable, nearest-person selection, target locking, loss and freshness checks |
-| `perception_adapter.py` | Validate shared tracking JSON and preserve capture time and processing latency |
-| `mode_bridge.py` | Interpret middleman commands and correlate status using request IDs |
-| `goal_generator.py` | Transform planar target positions and calculate standoff goals, tolerance and update thresholds |
-| `nav2_goal_client.py` | Asynchronous goal acceptance, preemption, cancellation and timeouts |
-| `ros_nav2_follow.py` | ROS node connecting tracks, TF, mode/status, previews and optional Nav2 actions |
-| `run_nav2_follow.sh` | Launch this node inside the existing team ROS environment |
-| `goal_demo.py` | Laptop demonstration with invented observations and transforms |
-| `tests/` | Offline checks for tracking, commands, geometry, action lifecycle and launcher |
-
-The node is the ROS interface for person following. Its filename mentions Nav2
-because that is how it asks the robot to move. The state machine calculates no
-velocities; physical deceleration belongs to the navigation stack.
-
-## Laptop checks
-
-Python 3.9 or newer, standard library only. From the repository root:
-
-```bash
-python3 -B ros/src/autonomy/person_following/goal_demo.py
-python3 -B ros/src/autonomy/person_following/ros_nav2_follow.py --help
-```
-
-Run the tests from the subsystem directory:
-
-```bash
-cd ros/src/autonomy/person_following
-python3 -B -m unittest discover -s tests
-```
-
-The demo shows selection, target locking, goal updates, holding position,
-temporary loss, resumption and eventual exit. It does not simulate robot physics.
-ROS and hardware are not required for these checks.
-
-## Start shared perception on the Jetson
-
-Keep the camera stationary and level for the first test. Use the team's existing
-image/container with `PETE=true` and `SOCIAL=true` support (`VOICE=true` for a
-microphone). There is no separate following Docker image to build.
-
-If Pete already runs the camera, shared detector, tracker and middleman with the
-correct track lifetime, keep it running. Otherwise, from the repository root on
-the Jetson, start the team's host launcher:
-
-```bash
-bash ros/src/core/start_pete.sh people:=true people_max_age:=2.0 use_qwen:=false
-```
-
-It creates `navigoat-dev`, mounts the checkout at `/workspace`, and starts Pete's
-shared stack. `use_qwen:=false` disables the middleman's optional interpretation
-for typed-command testing; scene description still starts its model. Wait for
-the shared YOLO server and tracker to become ready. For microphone testing add
-`voice:=true`; that launch already includes the middleman.
-
-If starting within an existing compatible container instead, source ROS and run:
+Inside the existing ROS container, from `/workspace`, keep your usual camera,
+YOLO URL, voice and other launch arguments and select one backend:
 
 ```bash
 ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py \
-  people:=true people_max_age:=2.0 use_qwen:=false
+  follow:=true follow_drive:=true follow_backend:=nav2
 ```
 
-Choose one launch path. Set `people_max_age` to match the following loss window
-(default two seconds). Pete retains its one-second default for other users.
+Or:
 
-| Shared component | Interface |
+```bash
+ros2 launch /workspace/ros/src/core/launch/jetson2_perception.launch.py \
+  follow:=true follow_drive:=true follow_backend:=velocity
+```
+
+Stop the old launch before selecting the other backend. The flags also work
+through `start_pete.sh`, `start_pete.launch.py` and `everything.launch.py`.
+`follow_drive:=false` is preview only for either backend. The node starts idle;
+"Hey Pete, start following" enables it. Use `follow_distance:=0.4` to override
+the common launch distance. The input timeout is 1.0 s in the shared launch.
+
+If the camera is on Jetson 1, retain your normal `camera:=false` and
+`yolo_url:=http://<Jetson-1>:8767` arguments. Following then consumes the existing
+tracker rather than starting another one. `follow` automatically enables the
+local tracker when it is needed; local missed tracks are retained for two seconds.
+A tracker supplied by another machine must be configured with the same retention
+window. All nodes need the same ROS domain and synchronised camera/following
+clocks; both backends reject stale or future capture timestamps.
+
+## Robot-side integration
+
+Update the checkout on both Jetsons and restart their normal launches. If using
+installed launch files, rebuild `bringup` and `navigation_nodes` with
+`colcon build --packages-select bringup navigation_nodes --symlink-install` and
+source `install/setup.bash` first. The updated `jetson1_navigation.launch.py` or
+`everything.launch.py` automatically configures the managed command path:
+
+```text
+Nav2 (including smoother/monitor) → /cmd_vel ──────────────┐
+Manual input → /cmd_vel_teleop ──────────────────────────┤
+Velocity following → /person_following/velocity_command ─┤
+                                                        ▼
+                                               mode_manager.py
+                                                        ▼
+                                               /cmd_vel_selected
+                                                        ▼
+                                                  Base driver
+```
+
+Only the selected source reaches the managed base. The default source is Nav2.
+The selected following runner announces its backend on the latched
+`/person_following/backend` topic. In a middleman follow session, the velocity
+backend selects its own source and blocks both Nav2 and joystick commands.
+Manual mode selects joystick input; location/object/GPS modes return to Nav2.
+Stop/help and `/navigation/cancel` block movement until another mode command.
+
+Velocity candidates contain `{request_id, linear_mps, angular_rps}` in a
+`std_msgs/String`; the ID must match the current middleman follow request.
+The robot-side selector converts the selected values to `geometry_msgs/Twist`.
+Late commands from old sessions are ignored. The following-command watchdog
+stops and invalidates a moving session after 0.25 s without a new candidate,
+checked every 0.05 s, and reports the failure to the middleman.
+
+The velocity runner checks `/person_following/velocity_gate_ready` before
+publishing nonzero drive candidates. This requires the updated mode manager and
+a subscriber on `/cmd_vel_selected`; an old/unmanaged robot launch cannot pass
+the check. Start the robot-side stack before enabling following. This handshake
+checks ROS wiring, not motor health or physical stopping.
+
+Standalone `base.launch.py` and `navigation_robot.launch.py` retain `/cmd_vel` as
+their default base input. They do not provide the managed velocity backend by
+themselves. The robot's normal Jetson-1 and combined launches supply the selector
+and set `base_cmd_vel_topic:=/cmd_vel_selected` automatically.
+
+## Separate movement implementations
+
+| File | Responsibility |
 | --- | --- |
-| YOLO server | HTTP `127.0.0.1:8767`; the tracker uses `--yolo-url` |
-| Person tracker | `/social_perception/tracks`, JSON in `std_msgs/String` |
-| Dashboard | Port 8766 by default |
-| Voice/middleman | `/middleman/mode` and `/pete/response` |
+| `ros_nav2_follow.py` | Nav2 runner: tracks, modes, transforms, goal previews and optional direct Nav2 actions |
+| `goal_generator.py` | Nav2 standoff geometry and goal-update filtering |
+| `nav2_goal_client.py` | Direct-action acceptance, replacement, cancellation and timeouts |
+| `../../core/follow_to_navigation.py` | Existing shared-launch Nav2 bridge: camera-frame previews to `/navigation/goto_point` |
+| `ros_velocity_follow.py` | Independent velocity runner: no Nav2 client, goal publisher or global-map transform dependency |
+| `velocity_controller.py` | Independent proportional range/bearing controller with speed and acceleration limits |
+| `perception_adapter.py` | Shared tracking JSON validation and capture-time freshness |
+| `state_machine.py` | Shared nearest-person selection, target lock and lifecycle; separate instance in each selected runner |
+| `mode_bridge.py` | Shared middleman protocol and request-ID correlation |
+| `../navigation/navigation_nodes/drive_selector.py` | Select one drive source; reject old sessions and enforce command watchdogs |
+| `../navigation/navigation_nodes/mode_manager.py` | ROS wrapper for the drive selector, cancellation and managed-base handshake |
 
-Object perception and the person tracker request detections from one server.
-Following subscribes to the resulting tracks, without another model or HTTP
-client. It uses the original tracks rather than `/people` so that actual
-observations, predictions and capture-time freshness remain distinguishable.
+The Nav2 launch path remains camera-frame preview → navigation bridge →
+`places_node` → Nav2. Nav2 owns route planning and velocities. Its existing
+bridge limitations around hold/loss forwarding and moving-frame goal filtering
+remain; adding the velocity backend does not repair that baseline.
 
-## Preview with a camera only
+The velocity backend uses radial range and bearing directly. It publishes at
+20 Hz, caps forward speed at 0.2 m/s and turning at 0.5 rad/s, accelerates forward
+at up to 0.4 m/s², does not reverse, and turns in place for bearings of 30 degrees
+or more. Hold, target loss, invalid input and stop immediately request zero
+forward and angular velocity. These are software commands, not measured stop
+latencies. Camera forward/left must align with robot forward/left; the controller
+does not perform full 3D mounting compensation.
 
-In another Jetson terminal:
+## Middleman and status
 
-```bash
-sudo docker exec -it navigoat-dev \
-  bash /workspace/ros/src/autonomy/person_following/run_nav2_follow.sh \
-  --global-frame camera_link --base-frame camera_link
-```
+| Interface | Type / data |
+| --- | --- |
+| `/social_perception/tracks` | `String` JSON: capture time and observed/confirmed tracks |
+| `/middleman/mode` | `String` JSON: `{mode, target, intent, stop, request_id}` |
+| `/person_following/status` | `String` JSON: state, event, selected ID, request ID and backend information |
+| `/person_following/goal_preview` | `PoseStamped`, Nav2 backend only, up to 2 Hz |
+| `/person_following/velocity_preview` | `Twist`, velocity backend only, 20 Hz |
+| `/person_following/velocity_command` | Session-correlated velocity candidate JSON, execution only |
+| `/person_following/set_enabled` | `SetBool`; velocity execution requires a middleman follow request |
 
-This treats the camera as the hypothetical robot origin and requires no Nav2
-action server. The runner starts idle; use the middleman commands below, or add
-`--enable-on-start` for a standalone test. Preview cannot command movement.
+Commands always select the nearest person rather than a named contact. Another
+person cannot steal the lock. Predicted tracks do not count as sightings.
+Temporary loss stops the velocity output while retaining the selected ID for
+reacquisition. Two seconds since the last actual sighting ends that session and
+reports `target_lost` to the middleman. A new follow command is required after
+exit. Freshness faults can exit sooner. The velocity backend does not use the
+Nav2 bridge's automatic-restart loop.
 
-With localisation and robot TF running, omit the frame overrides to preview in
-`map` using the actual `base_link` position. Target transforms use the image's
-capture timestamp; missing historical TF causes an exit. The latest robot pose
-must also be fresh. Frames tilted more than about three degrees are rejected
-because the tracker supplies no vertical target coordinate.
-
-Processes must share a ROS domain and source-clock configuration. The live
-adapter preserves capture latency and rejects stale/future timestamps; bag or
-simulation clock setup is not supplied by this launcher.
-
-## Lia's voice/middleman connection
-
-In another terminal, enter the running container and source ROS:
-
-```bash
-sudo docker exec -it navigoat-dev bash
-source /opt/ros/jazzy/setup.bash
-```
-
-Send each request separately:
+Typed commands in a sourced ROS terminal:
 
 ```bash
 ros2 topic pub --once /speech/text std_msgs/msg/String "{data: 'pete start following'}"
 ros2 topic pub --once /speech/text std_msgs/msg/String "{data: 'pete stop following'}"
-ros2 topic pub --once /speech/text std_msgs/msg/String "{data: 'pete manual mode'}"
+ros2 topic echo /person_following/status std_msgs/msg/String
+ros2 topic echo /person_following/velocity_preview geometry_msgs/msg/Twist
 ```
 
-Inspect the outputs from another ROS terminal:
+## Validation and comparison
+
+Offline tests cover both controllers, target selection, middleman feedback,
+exclusive launch selection, actual node callbacks with fake transports, source
+arbitration, old-session rejection and watchdog stopping:
 
 ```bash
-ros2 topic echo /person_following/status
-ros2 topic echo /person_following/goal_preview
-ros2 topic echo /pete/response
-ros2 topic hz /social_perception/tracks
+cd ros/src/autonomy/person_following
+python3 -B -m unittest discover -s tests
+python3 -B goal_demo.py
+python3 -B ros_velocity_follow.py --help
 ```
 
-| Interface | Type | Purpose |
-| --- | --- | --- |
-| `/middleman/mode` | `std_msgs/String` JSON | Receive `{mode, target, intent, stop, request_id}` |
-| `/person_following/status` | `std_msgs/String` JSON | Publish `{request_id, state, event, target_id, navigation, navigation_pending}` |
-| `/person_following/goal_preview` | `geometry_msgs/PoseStamped` | Show generated destinations; this topic does not move the robot |
-| `/person_following/set_enabled` | `std_srvs/SetBool` service | Manual enable/disable for tests |
-| `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Optional navigation goals and cancellation |
+These checks do not validate DDS discovery, the installed driver's topic remap,
+real hardware stopping, obstacle avoidance or performance on a Jetson. Check the
+base's actual subscription before velocity execution: the managed base must
+consume `/cmd_vel_selected`, and the mode manager must be its only command source.
 
-Every follow command enables nearest-person acquisition. The middleman sends an
-empty target, and following ignores target text from other command publishers.
-No contact-name selection is performed. Stop or a different mode disables following.
-Request IDs prevent old/duplicate failures from ending a newer session; both
-middleman and following need the updated code. Following does not publish
-`/middleman/done`: reaching an intermediate goal does not finish following or say
-"Arrived". Manual sessions do not acquire ownership of a voice request.
+For a fair comparison, use the same tracking source, distance definition, route
+and speed cap. The velocity controller starts with a 0.2 m/s limit; Nav2's existing
+limit is larger. Compare moving time/stops, separation error, tracking loss,
+command/stop latency and CPU/GPU load. Publishing velocities at 20 Hz does not
+increase the camera's detection rate.
 
-## Behaviour and timing
-
-- Select the nearest confirmed, observed ID by horizontal camera range once;
-  a closer newcomer cannot replace it. Predicted tracks cannot refresh sightings.
-- Generate a goal 0.4 m from the target, on the robot's side and facing it.
-  The holding tolerance is 0.05 m, so request a hold within 0.45 m instead of
-  requesting retreat. Distance is radial from the configured reference origin:
-  `base_link` in direct Nav2 mode, or `camera_link` in the shared camera-preview
-  and navigation-bridge path. It is not front-edge clearance. The bridge's
-  forwarding of hold/cancel decisions still needs fixing before physical
-  stopping can be relied on.
-- Check state and freshness at 20 Hz. Send goal updates at most 2 Hz, with
-  0.15 m position / 0.2 rad heading thresholds. Status is sent on events and
-  approximately twice per second.
-- Missing target: cancel navigation immediately and retain its ID briefly.
-  The same ID can resume within two seconds of the last actual sighting.
-  After two seconds, exit and report `target_lost` to the middleman. An explicit
-  new follow request is then required.
-- No fresh tracking input for more than 0.5 s, invalid input, unavailable TF or
-  navigation failures: cancel and exit. Deadlines take effect on control ticks.
-- Updated goals preempt old ones. Stop invalidates pending requests and cancels
-  late acceptances. A new session waits for old cancellation to finish.
-  Acknowledgement and terminal action results are checked separately; cancellation
-  failure is reported rather than treated as confirmation that motion stopped.
-- Ctrl+C/SIGTERM requests cancellation and keeps processing ROS responses for up
-  to the action timeout. An abrupt process kill or network loss cannot guarantee
-  stopping; the navigation/base watchdog remains necessary.
-
-The old direct-velocity slowdown is not part of this path. Nav2 owns actual speed
-limits, deceleration, reversing, recoveries and goal tolerances. Its current XY
-goal tolerance is 0.25 m, larger than this following band; tune these together
-with the navigation team before judging physical following accuracy.
-
-## Navigation execution and remaining validation
-
-Pete's perception launch does not start Nav2. Actual execution also requires the
-team's Nav2/localisation bringup, a working action server and capture-time camera
-to navigation-frame TF. Useful checks in that ROS environment:
-
-```bash
-ros2 action info /navigate_to_pose
-ros2 run tf2_ros tf2_echo map base_link
-ros2 run tf2_ros tf2_echo base_link camera_link
-```
-
-After controlled/simulated validation and addressing the tracking limitation
-below, restart the one following runner with action execution enabled:
-
-```bash
-sudo docker exec -it navigoat-dev \
-  bash /workspace/ros/src/autonomy/person_following/run_nav2_follow.sh --execute-nav2
-```
-
-This can move the robot. Goals default to `map`; frame names, action name,
-distance, rates and timeouts are configurable with `--help`.
-
-The upstream tracker associates camera-relative positions under a stationary,
-level-camera assumption. Transforming its selected output into `map` does not
-repair ID association when the robot moves. Stationary-camera preview is the
-first milestone; ego-motion compensation, crossing/occlusion checks, live ROS
-integration and physical stopping tests remain before dependable robot following.
-
-Superseded velocity demos and standalone perception/Docker copies have been
-removed from the active tree. A local pre-cleanup archive is ignored by Git;
-previously committed versions also remain available in Git history.
+The direct velocity path has no path planner or obstacle avoidance. Its commands
+are acceleration-limited by its own controller and selected by the mode manager;
+they do not pass through Nav2's smoother/costmap controller. The current Nav2
+collision-monitor approach zone and scan source are disabled. Physical velocity
+tests need a working obstacle-stop layer; do not count that monitor as active.
+Both backends still rely on a tracker with a stationary/level-camera association
+assumption. Reliable moving-robot tracking and physical following remain unverified.

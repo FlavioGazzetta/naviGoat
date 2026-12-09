@@ -131,6 +131,7 @@ def generate_launch_description():
         DeclareLaunchArgument('filter', default_value='rear', choices=['rear', 'object', 'deskew', 'none'],
                               description='rear removes the rear 90 degrees from the mapping cloud, object filters moving objects'),
         DeclareLaunchArgument('enable_motors', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('base_cmd_vel_topic', default_value='/cmd_vel'),
         DeclareLaunchArgument('rviz', default_value='false', description="RTAB-Map's RViz on the Jetson (heavy: better on the laptop)"),
         DeclareLaunchArgument('teleop', default_value='false', choices=['true', 'false'],
                               description='true: no Nav2, so you can map with teleop without Nav2 fighting it over /cmd_vel. '
@@ -182,7 +183,8 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(SRC_DIR, 'bringup', 'launch', 'base.launch.py')),
             launch_arguments={'port': LaunchConfiguration('pioneer_port'),
-                              'enable_motors': LaunchConfiguration('enable_motors')}.items(),
+                              'enable_motors': LaunchConfiguration('enable_motors'),
+                              'base_cmd_vel_topic': LaunchConfiguration('base_cmd_vel_topic')}.items(),
         ),
         # lidar, robot model and RTAB-Map. start_base:=false because the base is started above.
         # odom_frame_id:=odom: RTAB-Map reads the wheel odometry from TF instead of matching /odom messages to scans.

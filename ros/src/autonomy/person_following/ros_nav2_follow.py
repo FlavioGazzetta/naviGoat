@@ -57,7 +57,7 @@ def main():
         import rclpy
         from rclpy.clock import Clock, ClockType
         from rclpy.node import Node
-        from rclpy.qos import QoSProfile, ReliabilityPolicy
+        from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
         from rclpy.signals import SignalHandlerOptions
         from rclpy.time import Time
         from geometry_msgs.msg import PoseStamped
@@ -86,6 +86,9 @@ def main():
             self.listener = TransformListener(self.buffer, self)
             self.preview_pub = self.create_publisher(PoseStamped, args.preview_topic, 10)
             self.status_pub = self.create_publisher(String, args.status_topic, 10)
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.backend_pub = self.create_publisher(String, '/person_following/backend', latched)
+            self.backend_pub.publish(String(data='nav2'))
             self.navigation = None
             if args.execute_nav2:
                 self.action_client = ActionClient(self, NavigateToPose, args.action_name)
@@ -234,7 +237,7 @@ def main():
                 return
             self.last_report = now
             payload = self.bridge.status_payload(output)
-            payload.update(navigation="execute" if args.execute_nav2 else "preview",
+            payload.update(backend="nav2", navigation="execute" if args.execute_nav2 else "preview",
                            navigation_pending=self.navigation.busy if self.navigation else False)
             self.status_pub.publish(String(data=json.dumps(payload)))
             self.get_logger().info(f"state={output.state.value} target={output.target_id} "

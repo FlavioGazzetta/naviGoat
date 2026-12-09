@@ -5,6 +5,14 @@ runs: the base, lidar, RTAB-Map, Nav2, the navigation nodes, the handle, the wri
 managers. [base.launch.py](launch/base.launch.py) starts only the base. [description/](description/) is the robot's
 model (URDF).
 
+The managed launch routes the base's velocity input to `/cmd_vel_selected`.
+`mode_manager.py` selects Nav2 (`/cmd_vel`), manual input (`/cmd_vel_teleop`) or
+the active velocity-following session. This prevents the sources competing.
+Standalone `base.launch.py` keeps its original `/cmd_vel` input. Update/rebuild
+the launch files on Jetson 1 as well as the following code on Jetson 2 when
+using `follow_backend:=velocity`; see the
+[following guide](../autonomy/person_following/README.md#robot-side-integration).
+
 ## By hand
 
 In the container on Jetson 1 (the `docker run` is in the [navigation README](../autonomy/navigation/README.md#start-it-on-jetson-1)):

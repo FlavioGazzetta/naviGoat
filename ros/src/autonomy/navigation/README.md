@@ -131,6 +131,12 @@ Always give `echo` the type: on a busy Jetson looking it up fails with `Could no
 | `/people` | out | everyone on the map, with their velocity |
 | `/handle/vibration`, `/wristband/vibration` | out | `[side, strength]` |
 
+With the updated managed robot launch, Nav2's `/cmd_vel` is an input to
+`mode_manager.py`; the driver consumes `/cmd_vel_selected` instead. Manual and
+velocity-following commands use separate inputs, and only the selected source
+reaches the base. Standalone navigation/base launches keep their existing
+`/cmd_vel` default. See [person-following backends](../person_following/README.md).
+
 ## When something's wrong
 
 | Symptom | Likely cause |

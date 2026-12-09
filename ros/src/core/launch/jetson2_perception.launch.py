@@ -1,12 +1,37 @@
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 
 LOCAL_YOLO = 'http://127.0.0.1:8767'  # perception's yolo_server.py on this machine
+
+
+def following_commands(src, backend, drive, input_timeout, distance):
+    """Exactly one independent following runner; the Nav2 bridge is Nav2-only."""
+    folder = os.path.join(src, 'autonomy', 'person_following')
+    common = ['--input-timeout', input_timeout, '--following-distance', distance]
+    if backend == 'nav2':
+        commands = [['python3', '-B', '-u', os.path.join(folder, 'ros_nav2_follow.py'), *common,
+                     '--global-frame', 'camera_link', '--base-frame', 'camera_link']]
+        if drive:
+            commands.append(['python3', '-u', os.path.join(src, 'core', 'follow_to_navigation.py')])
+        return commands
+    if backend == 'velocity':
+        return [['python3', '-B', '-u', os.path.join(folder, 'ros_velocity_follow.py'), *common,
+                 *(['--execute-velocity'] if drive else [])]]
+    raise ValueError('follow_backend must be nav2 or velocity')
+
+
+def launch_following(context, src):
+    value = lambda name: LaunchConfiguration(name).perform(context)
+    if value('follow').lower() not in ('true', '1'):
+        return []
+    commands = following_commands(src, value('follow_backend'), value('follow_drive').lower() in ('true', '1'),
+                                  value('follow_input_timeout'), value('follow_distance'))
+    return [ExecuteProcess(cmd=command, output='screen') for command in commands]
 
 
 def generate_launch_description():
@@ -19,20 +44,9 @@ def generate_launch_description():
     is_true = lambda name: ["'", arg(name), "' == 'true'"]
     people = lambda *command: ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', *command], cwd=people_dir, output='screen',
                                              condition=IfCondition(PythonExpression(['('] + is_true('people') + [' or '] + is_true('follow') + [') and '] + is_true('tracker'))))
-    # Person following (autonomy/person_following): locks onto the nearest tracked person when the middleman says
-    # "follow" and works out a spot 40 cm short of them, relative to the camera. It runs as a preview, which only
-    # publishes that spot (/person_following/goal_preview), needs no map and cannot move anything.
-    # follow_drive:=true also starts follow_to_navigation.py, which hands each spot to navigation (/navigation/goto_point),
-    # the way object detection hands it an object's position. Navigation puts it on the map and drives there, so it needs
-    # SLAM, Nav2 and the base running. (The follow node's own Nav2 mode is not used: it refuses the robot's camera, which
-    # is mounted 4.9 degrees from level, over its 2.9 degree limit.)
-    follow_script = os.path.join(src, 'autonomy', 'person_following', 'ros_nav2_follow.py')
-    following = ExecuteProcess(
-        cmd=['python3', '-B', '-u', follow_script, '--input-timeout', arg('follow_input_timeout'),
-             '--global-frame', 'camera_link', '--base-frame', 'camera_link'], output='screen', condition=IfCondition(arg('follow')))
-    follow_drive = ExecuteProcess(
-        cmd=['python3', '-u', os.path.join(src, 'core', 'follow_to_navigation.py')], output='screen',
-        condition=IfCondition(PythonExpression(is_true('follow') + [' and '] + is_true('follow_drive'))))
+    # The selected backend owns its runner and outputs. Both reuse the shared
+    # tracks and middleman. Only Nav2 uses the goal bridge; velocity uses the
+    # managed base's drive selector. Preview remains the default for both.
 
     # The GPS layer (autonomy/gps, "GPS take me to ..."): its own launch file, guide.launch.py, run from the built
     # workspace. It needs the image built with GPS=true and, once, in /workspace:
@@ -80,7 +94,9 @@ def generate_launch_description():
         DeclareLaunchArgument('people_port', default_value='8766'),  # the dashboard's; 8765 is Whisper's
         DeclareLaunchArgument('people_max_age', default_value='1.0'),  # seconds to retain an unobserved track; following uses 2.0
         DeclareLaunchArgument('follow', default_value=arg('people')),  # person following starts with the tracker; follow:=false leaves it out
-        DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the spots to navigation (the robot moves)
+        DeclareLaunchArgument('follow_backend', default_value='nav2', choices=['nav2', 'velocity']),
+        DeclareLaunchArgument('follow_distance', default_value='0.4'),  # same camera-relative distance in both backends
+        DeclareLaunchArgument('follow_drive', default_value='false'),  # true: enable the selected backend's movement output
         DeclareLaunchArgument('gps', default_value='false'),  # true also starts the GPS layer ("GPS take me to ...")
         DeclareLaunchArgument('gps_port', default_value='/dev/ttyTHS1'),  # the receiver's serial port (pins 8 and 10)
         DeclareLaunchArgument('gps_sim', default_value='false'),  # true: with its simulated robot, GPS and Nav2 (needs guide_sim built)
@@ -103,8 +119,7 @@ def generate_launch_description():
         people('femto_track_people.py', '--yolo-url', arg('yolo_url'), '--imgsz', '320', '--conf', '0.40',
                '--max-age', PythonExpression(["'2.0' if "] + is_true('follow') + [" else '", arg('people_max_age'), "'"]), '--no-plot'),
         people('social_tracking_dashboard.py', '--host', '0.0.0.0', '--port', arg('people_port')),
-        following,
-        follow_drive,
+        OpaqueFunction(function=launch_following, args=[src]),
         gps,
         gps_driver,
     ])

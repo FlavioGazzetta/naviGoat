@@ -26,7 +26,7 @@ Three things are started once although both launch files could start them, and t
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, LogInfo
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, NotSubstitution, PathJoinSubstitution
@@ -64,7 +64,10 @@ def generate_launch_description():
         # base, lidar, RTAB-Map, Nav2, navigation nodes. Its own people tracker stays off (Pete's people:=true is the
         # same tracker, on the YOLO server Pete already runs), and it starts the camera only when it needs the point cloud
         # (database_path has no default there, so an include must hand it over by name)
-        include(NAVIGATION, database_path=LaunchConfiguration('database_path'), social='false', start_femto=use_depth_camera),
+        include(NAVIGATION, database_path=LaunchConfiguration('database_path'), social='false', start_femto=use_depth_camera,
+                base_cmd_vel_topic='/cmd_vel_selected'),
+        ExecuteProcess(cmd=['python3', os.path.join(SRC_DIR, 'autonomy', 'navigation', 'navigation_nodes', 'mode_manager.py')],
+                       output='screen'),
         # Pete, with the camera unless navigation started it
         include(PETE, camera=LaunchConfiguration('camera')),
         # vibrations: navigation's turn and proximity feedback go to these two
