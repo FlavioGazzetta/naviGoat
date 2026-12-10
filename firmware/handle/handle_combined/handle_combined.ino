@@ -1,10 +1,11 @@
-// Handle firmware: vibration cues + touch sensor + joystick, all on one ESP32-C3
+// Handle firmware: vibration cues + touch sensor + joystick, all on one XIAO ESP32-C3
 //
 // Receives:  <l:0-255>  <r:0-255>        vibration cues (left / right)
 // Sends:     <t:1> / <t:0>               hand on / off the touch sensor
 //            <j:x,y>  (-255..255, 20/s)  joystick position
 //            <b:1> / <b:0>               joystick button pressed / released
 
+// pins 
 const int lmotor = 5 ;      // D3  - both left motors (green wires joined)
 const int rmotor = 20 ;     // D7  - both right motors (green wires joined)
 const int touchpin1 = 10 ;  // D10 - TTP223 I/O
@@ -12,12 +13,14 @@ const int joyX  = 3 ;       // D1  - VRx
 const int joyY  = 4 ;       // D2  - VRy
 const int joySW = 9 ;       // D9  - SW (don't hold pressed at power-up)
 
-
-const int threshold = 60 ; 
-const int motor_strength = 200 ; 
+// vibration settings 
+const int threshold = 60 ;               // weaker cues are ignored (small steering corrections)
+const int min_strength = 120 ;           // buzz for the gentlest turn sent (still easy to feel)
+const int max_strength = 255 ;           // buzz for a 90-degree turn or sharper
 const unsigned long buzz_time = 3000 ; 
 const unsigned long idle_time = 1000 ;  
 
+// joystick settings 
 const int deadzone = 10 ;                // around centre treated as 0
 const int raw_min = 0 ;                  // lowest reading at full push
 const int raw_max = 4095 ;               // highest reading at full push
@@ -25,7 +28,7 @@ const bool invertX = false ;             // flip if left/right is backwards
 const bool invertY = true ;              // flip if forward/back is backwards
 const unsigned long send_period = 50 ;   // ms between <j:..> messages (20 per s)
 
-// ---- vibration state ----
+// vibration state 
 unsigned long lastCue = 0 ;  
 unsigned long startTime = 0 ;  
 char buf[12] ; 
@@ -34,16 +37,16 @@ bool inMsg = false ;
 bool buzzing = false ; 
 int len = 0 ;        
 
-// ---- touch state ----
+// touch state 
 bool touch = false ; 
 
-// ---- joystick state ----
+// joystick state 
 int centreX = 2048 ;
 int centreY = 2048 ;
 unsigned long lastSend = 0 ;
 bool wasPressed = false ;
 
-// ================= motors =================
+// motors 
 void allOff() {
   ledcWrite(lmotor, 0) ; 
   ledcWrite(rmotor, 0) ; 
@@ -66,15 +69,22 @@ void vibrate(char *msg) {
   }
 
   lastCue = millis() ;
-  if (side == active) return ; 
+  // sharper turn -> stronger buzz (navigation sends 255 x turn angle / 90 degrees)
+  int strength = map(value, threshold, 255, min_strength, max_strength) ;
+
+  if (side == active) {
+    // same turn still coming: follow its sharpness while it buzzes
+    if (buzzing) ledcWrite(side == 'l' ? lmotor : rmotor, strength) ;
+    return ; 
+  }
 
   if (side == 'l'){
     ledcWrite(rmotor, 0) ; 
-    ledcWrite(lmotor, motor_strength) ; 
+    ledcWrite(lmotor, strength) ; 
   }
   else if (side == 'r'){
     ledcWrite(lmotor, 0) ; 
-    ledcWrite(rmotor, motor_strength) ; 
+    ledcWrite(rmotor, strength) ; 
   }
   else return ; 
 
@@ -83,7 +93,7 @@ void vibrate(char *msg) {
   startTime = millis() ;     
 }
 
-// ================= joystick =================
+// joystick 
 // average several readings to reduce jitter
 int readSmooth(int pin) {
   long total = 0 ;
@@ -106,7 +116,7 @@ int toScaled(int raw, int centre, bool invert) {
   return invert ? -v : v ;
 }
 
-// ================= setup =================
+// setup 
 void setup() {
   Serial.begin(115200); 
   ledcAttach(lmotor, 20000, 8);
@@ -127,9 +137,9 @@ void setup() {
   centreY = sy / 32 ;
 }
 
-// ================= loop =================
+//  loop 
 void loop() {
-  // 1. vibration cues coming in
+  // vibration cues coming in
   while (Serial.available()){
     char c = Serial.read(); 
 
@@ -156,14 +166,14 @@ void loop() {
     active = 0 ;
   }
 
-  // 2. touch sensor: send changes only
+  // touch sensor: send changes only
   bool touched = (digitalRead(touchpin1) == HIGH) ;
   if (touched != touch) {
     Serial.println(touched ? "<t:1>" : "<t:0>") ;
     touch = touched ;
   }
 
-  // 3. joystick position at a steady rate
+  // joystick position at a steady rate
   if (millis() - lastSend >= send_period) {
     lastSend = millis() ;
     int x = toScaled(readSmooth(joyX), centreX, invertX) ;
@@ -173,7 +183,7 @@ void loop() {
     Serial.println(">") ;
   }
 
-  // 4. joystick button: send changes only
+  // joystick button: send changes only
   bool pressed = (digitalRead(joySW) == LOW) ;
   if (pressed != wasPressed) {
     delay(20) ;                                   // simple debounce
