@@ -30,6 +30,10 @@ vibrations.
 - **Vibrations** (`[side, strength]`, side 0 left, 1 right): the handle gets the next turn on the path within 2 m, the
   wristband the closest person within 2 m (255 at 0.5 m).
 - **Places** are kept next to their map (`lab.db` → `lab_places.yaml`).
+- **Following** skips Nav2 (`person_follower.py`, through `mode_manager.py` like the joystick): it turns towards the
+  closest person within 2.5 m and drives until its front is 40 cm behind them, at up to 0.6 m/s and 0.8 rad/s. It
+  keeps that person up to 3.5 m, stands still when it hasn't seen them for 0.7 s, and never reverses or avoids
+  obstacles. The camera picture is ~0.3 s old, so it places the person using where the camera was when it took it.
 
 ![GIF to record in RViz: real people from the camera (blue cylinders) with their cost around them, the robot going around them](../../../../assets/people.gif)
 
@@ -125,11 +129,11 @@ Always give `echo` the type: on a busy Jetson looking it up fails with `Could no
 
 | Topic | | What |
 | --- | --- | --- |
-| `/middleman/mode` | in | JSON: `location` drives to a place, `object` waits for `/object_mapping`, anything else stops |
+| `/middleman/mode` | in | JSON: `location` drives to a place, `object` waits for `/object_mapping`, `manual` and `follow` switch the drive mode, anything else stops |
 | `/object_mapping` | in | where the object is: drive to 0.8 m before it |
-| `/social_perception/tracks` | in | JSON: the people the camera sees |
+| `/social_perception/tracks` | in | JSON: the people the camera sees (for the costmaps, and the person to follow) |
 | `/navigation/goto`, `/goto_point`, `/save_place`, `/forget_place`, `/cancel` | in | places and points |
-| `/navigation/use_map`, `/map_mode`, `/drive_mode_command`, `/cmd_vel_teleop` | in | maps and manual mode |
+| `/navigation/use_map`, `/map_mode`, `/drive_mode_command`, `/cmd_vel_teleop` | in | maps, manual and follow mode |
 | `/navigation/status` | out | `saved:`, `going:`, `arrived:`, `failed:`, `waiting:`, `error:` |
 | `/middleman/done`, `/pete/response` | out | arrived, and what Pete says |
 | `/people` | out | everyone on the map, with their velocity |

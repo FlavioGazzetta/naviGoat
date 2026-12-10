@@ -13,7 +13,7 @@ wristband when someone is close.
 | Machine | Runs | Started with |
 | --- | --- | --- |
 | Jetson 1 (navigation) | base, lidar, RTAB-Map, Nav2, navigation nodes, handle, wristband | `ros2 launch bringup jetson1_navigation.launch.py` |
-| Jetson 2 (perception) | camera, voice, middleman, YOLO, people tracker, LLM | `ros/src/core/start_pete.sh voice:=true people:=true follow_drive:=true` |
+| Jetson 2 (perception) | camera, voice, middleman, YOLO, people tracker, LLM | `ros/src/core/start_pete.sh voice:=true people:=true` |
 | Laptop | RViz | `rviz2 -d ros/src/autonomy/navigation/config/robot.rviz` |
 
 The Jetsons are joined by an Ethernet cable. The laptop plugs into Jetson 1 by USB, or joins it over Wi-Fi
@@ -58,6 +58,9 @@ Headless, everything on. The motors switch on once the base connects (`Connected
   mapping, `map_mode:=mapping` extends an existing one.
 - **Manual mode**: "Pete, manual mode" stops Nav2 and gives the wheels to a teleop on `/cmd_vel_teleop`. "Pete, exit
   manual mode" (or any other request) hands back to Nav2.
+- **Follow mode**: "Pete, follow the person in front of me" stops Nav2 and drives after the closest person within
+  2.5 m, 40 cm behind them, like a joystick (no path, no obstacle avoidance, never reverses). If it loses them it
+  waits. "Pete, stop" (or any other request) ends it.
 - **Turning parts off**: `use_lidar:=false`, `camera_obstacles:=false`, `local_obstacles:=false`, `handle:=false`,
   `wristband:=false`.
 - **Stopping**: one Ctrl+C, then wait 10–15 s while RTAB-Map saves the map.
@@ -76,13 +79,14 @@ ros2 topic pub --once /navigation/save_place   std_msgs/msg/String "{data: kitch
 ros2 topic pub --once /navigation/forget_place std_msgs/msg/String "{data: kitchen}"
 # maps and drive modes
 ros2 topic pub --once /navigation/use_map            std_msgs/msg/String "{data: corridor}"
-ros2 topic pub --once /navigation/drive_mode_command std_msgs/msg/String "{data: manual}"    # or auto
+ros2 topic pub --once /navigation/drive_mode_command std_msgs/msg/String "{data: manual}"    # or follow, auto
 ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/cmd_vel_teleop  # drive in manual mode
 # what it's doing
 ros2 topic echo /navigation/status std_msgs/msg/String --field data
 ```
 
-By voice: "Pete, remember this place as the kitchen", "Pete, take me to the kitchen", "Pete, manual mode".
+By voice: "Pete, remember this place as the kitchen", "Pete, take me to the kitchen", "Pete, manual mode", "Pete,
+follow the person in front of me".
 
 ## Auto startup
 
