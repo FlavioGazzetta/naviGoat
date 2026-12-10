@@ -9,7 +9,8 @@ side 0 is left and 1 right, magnitude goes from 0 to 255. They are published 10 
 
 # this node is for the person being guided: it works out two things 10 times a second and sends them in the same
 # format as the handle and wristband vibrations:
-#   - how close the nearest person is (stronger = closer)
+#   - how close the nearest person is (stronger = closer). Only people the camera saw in the last second
+#     (/people_seen): the costmaps remember people for 5-10 s, and the wristband kept buzzing for someone long gone
 #   - if a turn is coming on the path Nav2 planned (stronger = sharper turn)
 
 import math
@@ -103,8 +104,8 @@ class FeedbackNode(Node):
         # the two outputs
         self.proximity_pub = self.create_publisher(UInt8MultiArray, '/navigation/proximity_feedback', 10)
         self.turn_pub = self.create_publisher(UInt8MultiArray, '/navigation/turn_feedback', 10)
-        # the inputs: the people from people_node, and the path Nav2 planned
-        self.create_subscription(People, '/people', self.on_people, 10)
+        # the inputs: the people from people_node (the ones it saw just now), and the path Nav2 planned
+        self.create_subscription(People, '/people_seen', self.on_people, 10)
         self.create_subscription(Path, '/plan', self.on_plan, 10)
         # work out and send both outputs 10 times a second
         self.create_timer(0.1, self.tick)
@@ -159,6 +160,10 @@ class FeedbackNode(Node):
         """(side, magnitude) for the closest person."""
         # no people yet, or the robot is standing still and we only want this while driving
         if self.people is None or (self.only_when_moving and self.speed < 0.05):
+            return LEFT, 0
+        # people_node sends the list 10 times a second: one over a second old means it has stopped, so nobody to feel
+        stamp = self.people.header.stamp
+        if self.seconds() - (stamp.sec + stamp.nanosec / 1e9) > 1.0:
             return LEFT, 0
         # where the robot is, in the same frame as the people (the map)
         robot = self.robot_pose(self.people.header.frame_id)
