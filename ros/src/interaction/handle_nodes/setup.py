@@ -21,6 +21,7 @@ setup(
         'console_scripts': [
             'serial_bridge = handle_nodes.serial_bridge:main',
             'joystick_manualmode = handle_nodes.joystick_manualmode:main',
+            'handle_combined = handle_nodes.handle_combined:main',
         ],
     },
 )
