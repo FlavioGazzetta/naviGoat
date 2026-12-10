@@ -101,9 +101,11 @@ def launch_jetson1(context):
              *(['-p', f'notice:="{notice}"'] if notice else [])],
         output='screen')
     mode_manager = ExecuteProcess(cmd=['python3', os.path.join(NODES_DIR, 'mode_manager.py')], output='screen')
+    # person following, without Nav2: in follow mode it drives after the person like a joystick, through mode_manager
+    person_follower = ExecuteProcess(cmd=['python3', os.path.join(NODES_DIR, 'person_follower.py')], output='screen')
 
     print(f'[jetson1_navigation] map {name} ({mode}): {database}')
-    return [navigation, map_manager, mode_manager]
+    return [navigation, map_manager, mode_manager, person_follower]
 
 
 def generate_launch_description():

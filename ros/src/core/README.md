@@ -121,7 +121,9 @@ Not tested:
 - Person following consumes `/middleman/mode` and reports failures on
   `/person_following/status`. It has an offline goal demo and a ROS runner
   (preview by default; Nav2 actions require `--execute-nav2`). Other modes'
-  arrival reporting uses `/middleman/done`.
+  arrival reporting uses `/middleman/done`. On the robot this runner is off
+  (`follow:=false`): Jetson 1's `person_follower.py` follows without Nav2 and
+  sends no status, so a follow request lasts until "stop" or another request.
 - Navigation's places_node and the [GPS layer](../autonomy/gps/README.md) also read `/middleman/mode` and publish
   `/middleman/done`; the GPS layer also sends `/middleman/failed` (tested with its simulator).
 - `found:<object>` is not spoken, and the object's position (`/object_mapping`) goes nowhere.

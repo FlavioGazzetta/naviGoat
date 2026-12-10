@@ -19,6 +19,10 @@ def generate_launch_description():
     is_true = lambda name: ["'", arg(name), "' == 'true'"]
     people = lambda *command: ExecuteProcess(cmd=['/opt/people_env/bin/python3', '-u', *command], cwd=people_dir, output='screen',
                                              condition=IfCondition(PythonExpression(['('] + is_true('people') + [' or '] + is_true('follow') + [') and '] + is_true('tracker'))))
+    # On the robot, following is done on Jetson 1 without Nav2 (autonomy/navigation/navigation_nodes/person_follower.py),
+    # so Pete runs with follow:=false. With follow:=true this runner would also end the follow request whenever it loses
+    # the person ("I lost the person. Following stopped."), and with follow_drive:=true send Nav2 goals that fight Jetson
+    # 1's follower for the wheels.
     # Person following (autonomy/person_following): locks onto the nearest tracked person when the middleman says
     # "follow" and works out a spot follow_distance short of them, relative to the camera. It runs as a preview, which only
     # publishes that spot (/person_following/goal_preview), needs no map and cannot move anything.
@@ -80,7 +84,7 @@ def generate_launch_description():
         DeclareLaunchArgument('tracker', default_value=PythonExpression(["'true' if '", arg('yolo_url'), f"' == '{LOCAL_YOLO}' else 'false'"])),
         DeclareLaunchArgument('people_port', default_value='8766'),  # the dashboard's; 8765 is Whisper's
         DeclareLaunchArgument('people_max_age', default_value='1.0'),  # seconds to retain an unobserved track; following uses 2.0
-        DeclareLaunchArgument('follow', default_value=arg('people')),  # person following starts with the tracker; follow:=false leaves it out
+        DeclareLaunchArgument('follow', default_value='false'),  # true: the old Nav2 following runner (see above; was on with people:=true)
         DeclareLaunchArgument('follow_drive', default_value='false'),  # true: send the spots to navigation (the robot moves)
         # How far short of the person the spot is, in metres (was 1.0). Navigation parks the robot's centre on the spot, and
         # its front is 0.31 m ahead of the centre (the footprint in nav2_params.yaml), so 0.7 leaves about 40 cm between the
