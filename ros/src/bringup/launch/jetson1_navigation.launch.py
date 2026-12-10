@@ -131,8 +131,12 @@ def generate_launch_description():
         DeclareLaunchArgument('handle', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('handle_port', default_value=HANDLE_PORT),
         DeclareLaunchArgument('wristband', default_value='true', choices=['true', 'false']),
-        DeclareLaunchArgument('joystick', default_value='true', choices=['true', 'false']),
+        # the combined handle (vibration, touch and joystick on one ESP): on by default. Only one of handle_combined,
+        # handle and joystick can be on at a time, as they all open the same port
+        DeclareLaunchArgument('handle_combined', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('joystick', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('joystick_port', default_value='/dev/ttyACM0'),
+
 
         OpaqueFunction(function=launch_jetson1),
         # the handle (its vibration, and whether it's held) and the wristband (its vibration, over Bluetooth)
@@ -145,4 +149,8 @@ def generate_launch_description():
         Node(package='handle_nodes', executable='joystick_manualmode', output='screen',
              parameters=[{'port': LaunchConfiguration('joystick_port')}],
              condition=IfCondition(LaunchConfiguration('joystick'))),
+        # the combined handle: one node for vibration (/handle/vibration), touch (/handle/held) and joystick (/cmd_vel_teleop)
+        Node(package='handle_nodes', executable='handle_combined', output='screen',
+             parameters=[{'port': LaunchConfiguration('handle_port')}],
+             condition=IfCondition(LaunchConfiguration('handle_combined'))),
     ])
