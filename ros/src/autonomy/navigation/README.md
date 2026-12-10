@@ -28,7 +28,7 @@ vibrations.
   | Where walkers are going | where they'll be in the next 4 s, just under lethal too, with a thin lethal line down the middle for the planner: the robot plans again as soon as it crosses the path |
 
 - **Vibrations** (`[side, strength]`, side 0 left, 1 right): the handle gets the next turn on the path within 2 m, the
-  wristband the closest person within 2 m (255 at 0.5 m).
+  wristband the closest person within 2 m (255 at 0.5 m), of those the camera saw in the last second.
 - **Places** are kept next to their map (`lab.db` → `lab_places.yaml`).
 - **Following** skips Nav2 (`person_follower.py`, through `mode_manager.py` like the joystick): it turns towards the
   closest person within 2.5 m and drives until its front is 40 cm behind them, at up to 0.6 m/s and 0.8 rad/s. It
@@ -137,6 +137,7 @@ Always give `echo` the type: on a busy Jetson looking it up fails with `Could no
 | `/navigation/status` | out | `saved:`, `going:`, `arrived:`, `failed:`, `waiting:`, `error:` |
 | `/middleman/done`, `/pete/response` | out | arrived, and what Pete says |
 | `/people` | out | everyone on the map, with their velocity |
+| `/people_seen` | out | the same, only those seen in the last second (what the wristband feels) |
 | `/handle/vibration`, `/wristband/vibration` | out | `[side, strength]` |
 
 ## When something's wrong

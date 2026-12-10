@@ -134,6 +134,10 @@ class PeopleNode(Node):
         self.min_velocity_span = self.declare_parameter('min_velocity_span', 0.4).value  # s
         # a walker is moved forward by how old the image is (YOLO + tracker latency), at most this much
         self.max_extrapolation = self.declare_parameter('max_extrapolation', 0.5).value  # s
+        # s: the wristband only feels people the camera saw this recently (/people_seen). The costmaps remember people
+        # for 5-10 s after they were last seen (above), and with the same list the wristband kept buzzing that long
+        # for someone who had already left. Not shorter: the tracker misses a person for up to ~0.5 s now and then
+        self.felt_for = self.declare_parameter('felt_for', 1.0).value
         self.standing, self.walking = load_fake_people(self.declare_parameter('fake_people', 'none').value)
         # -1: the tracker is on our ROS domain. otherwise the domain it's on (see relay_tracks_from)
         tracker_domain = self.declare_parameter('tracker_domain', -1).value
@@ -148,6 +152,7 @@ class PeopleNode(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         # what we send: the people for the social layer, and the markers for RViz
         self.people_pub = self.create_publisher(People, '/people', 10)
+        self.seen_pub = self.create_publisher(People, '/people_seen', 10)  # the same, without the remembered ones
         self.markers_pub = self.create_publisher(MarkerArray, '/navigation/people_markers', 10)
         # what we listen to: Enid's tracker, and clicks in RViz
         self.create_subscription(String, '/social_perception/tracks', self.on_tracks, 10)
@@ -349,12 +354,18 @@ class PeopleNode(Node):
         # For RViz: a cylinder per person, blue if tracked and purple if fake, and an arrow to where a walker will be
         # in 1 s.
         markers = MarkerArray(markers=[Marker(action=Marker.DELETEALL)])  # first clear the old markers
+        # and the message for the wristband (feedback_node): only the people seen in the last felt_for seconds
+        seen = People(header=msg.header)
+        now = self.seconds()
         for k, (i, x, y, vx, vy) in enumerate(self.everyone()):
             # the person, for the message
             person = Person(id=i)
             person.position.x, person.position.y = float(x), float(y)
             person.velocity.x, person.velocity.y = float(vx), float(vy)
             msg.people.append(person)
+            # fake people (negative ids) are always "seen"; a tracked one if the camera saw them just now
+            if i < 0 or now - self.tracks[i].last_seen <= self.felt_for:
+                seen.people.append(person)
 
             # a cylinder about the size of a person (0.5 m wide and 1.7 m tall, so its middle is 0.85 m up)
             body = Marker(type=Marker.CYLINDER, ns='people', id=2 * k)
@@ -373,6 +384,7 @@ class PeopleNode(Node):
             m.header.frame_id = self.map_frame
             m.pose.orientation.w = 1.0
         self.people_pub.publish(msg)
+        self.seen_pub.publish(seen)
         self.markers_pub.publish(markers)
 
 
