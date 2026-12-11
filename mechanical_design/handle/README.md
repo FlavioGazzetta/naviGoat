@@ -25,8 +25,6 @@ Each part has its Fusion 360 file (`.f3d`, editable) and its meshes (`.stl`, rea
 
 ## Design history
 
-## Design history
-
 | Version | What changed, and why |
 |---|---|
 | Grip v1 | A single open half-shell, straight and box-shaped, with screw bosses and internal standoffs for the electronics. Made to test the size and the layout of the parts inside; no pole mount or grip shaping yet. |
@@ -36,19 +34,17 @@ Each part has its Fusion 360 file (`.f3d`, editable) and its meshes (`.stl`, rea
 | Grip v5 (final) | Larger motor windows sized for the TPU sleeves, simplified inside, and cut-outs along the top edge for the joystick and touch sensor. The final version used on the robot. |
 | Motor mount | A rigid plate with two screw lugs and a raised pad that the motor is fixed to. It sits inside the TPU sleeve, which fits into the grip's window. |
 | TPU sleeve v1 to v3 | The sleeve's shape was changed from a single-walled cup to one with two walls. The gap between the walls gives the sleeve more room to flex, so the motor can vibrate freely inside it while less of the vibration reaches the rigid shell, keeping each cue on its own side. v3 is the final version. |
+
 ## Design notes
 
-- **Grip:** finger grooves along the underside locate the hand; the motor pads sit under the palm and fingers and the joystick falls under the thumb. The two halves are joined with screws (TODO: size, e.g. M3), and the block at the end clamps onto the guide pole.
+- **Grip:** finger grooves along the underside locate the hand; the motor pads sit under the palm and fingers and the joystick falls under the thumb. The two halves are joined with screws (M3), and the block at the end clamps onto the guide pole.
 - **Vibration isolation:** a single rigid shell carried the vibration of one side through the whole handle, so left and right felt the same. Each motor now sits in a thin TPU sleeve fitted into a window in the shell, which absorbs the vibration before it reaches the rigid frame while keeping the motor against the hand on its own side.
 - **Wiring:** one USB cable runs down inside the pole to Jetson 1 and carries power and data, so the handle has no battery.
 
-## Printing
-
-TODO: layer height, infill, supports and orientation for the shell; TPU print settings (e.g. slow speed, no retraction) for the sleeves.
 
 ## Assembly
 
-1. Press each vibration module into its TPU sleeve, then fit the sleeves into the windows of the grip halves.
-2. Mount the joystick and the touch sensor (TODO: where / how).
-3. Wire everything to the XIAO ESP32-C3 as in [`firmware/handle`](../../firmware/handle/README.md#wiring).
+1. Fix each vibration motor to its motor mount and press it into the TPU sleeve, then fit the sleeves into the windows of the grip halves.
+2. Mount the joystick via M3 screws and the touch sensor which slots into the window.
+3. Wire everything to the ESP32-C3 as in [`firmware/handle`](../../firmware/handle/README.md#wiring).
 4. Route the USB cable down through the pole, close the two halves with the screws and clamp the handle onto the pole.
