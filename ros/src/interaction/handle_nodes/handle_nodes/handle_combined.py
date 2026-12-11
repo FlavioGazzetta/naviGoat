@@ -6,6 +6,8 @@ together. Those two files are left as they are, for a handle or a joystick on it
 
 To the ESP:
     /handle/vibration [side, magnitude]  ->  <l:magnitude> or <r:magnitude>     (side 0 = left, 1 = right), as serial_bridge
+                                             (swap_vibration_sides:=true sends each one to the other motor, for a
+                                             handle whose motors are mounted the other way round)
 From the ESP:
     <t:1> / <t:0>  ->  /handle/held true / false                                                   as serial_bridge
     <j:x,y>        ->  Twist on /cmd_vel_teleop (mode_manager uses it only in manual mode)          as joystick_manualmode
@@ -40,8 +42,15 @@ class HandleCombined(Node):
         self.declare_parameter("start_speed", 0)                     # 0 = low, 1 = medium, 2 = high
         self.declare_parameter("timeout", 0.3)                       # s without <j:..> before stopping
         self.declare_parameter("joy_max", 255)                       # full-stick value sent by the ESP
-        self.declare_parameter("stick_rotation", 90)                 # degrees clockwise: 0, 90, 180 or 270
-        self.declare_parameter("reverse_forward", True)              # swap forward and backward (after the turn)
+        # 270 (was 90 with reverse_forward on, copied from joystick_manualmode.py): forward and backward were right
+        # but left and right came out the wrong way round. The stick is mounted a quarter turn the other way: 270 gets
+        # both right without a swap. Stick forward turns left, right drives forward, back turns right, left reverses
+        self.declare_parameter("stick_rotation", 270)                # degrees clockwise: 0, 90, 180 or 270
+        self.declare_parameter("reverse_forward", False)             # swap forward and backward (after the turn)
+        # true sends each cue to the other motor. It was on for a day (2026-12-10: a left turn was felt on the right of
+        # the handle), but on 2026-12-11 the cues came out the wrong way round with it on, so it is off again: side 0
+        # goes to the firmware's "l" motors. Turn it on if the motors are mounted or wired the other way round
+        self.declare_parameter("swap_vibration_sides", False)
 
         p = lambda n: self.get_parameter(n).value
         self.port = p("port")
@@ -53,6 +62,7 @@ class HandleCombined(Node):
         self.joy_max = float(p("joy_max"))
         self.stick_turns = (int(p("stick_rotation")) // 90) % 4     # how many quarter turns clockwise
         self.reverse_forward = bool(p("reverse_forward"))
+        self.swap_vibration_sides = bool(p("swap_vibration_sides"))
         self.levels = min(len(self.linear_speeds), len(self.angular_speeds))
         self.speed = max(0, min(self.levels - 1, int(p("start_speed"))))
 
@@ -132,7 +142,7 @@ class HandleCombined(Node):
             for _ in range(self.stick_turns):
                 x, y = y, -x
             lin = y / m * self.linear_speeds[self.speed]
-            # with the stick as it is mounted, forward and backward still came out the wrong way round after the turn
+            # only if forward and backward still come out the wrong way round after the turn (off by default)
             if self.reverse_forward:
                 lin = -lin
             ang = -x / m * self.angular_speeds[self.speed]   # stick right -> turn right
@@ -153,6 +163,8 @@ class HandleCombined(Node):
         if self.ser is None:
             return   # handle not connected: nothing to vibrate
         direction = "l" if side == 0 else "r"
+        if self.swap_vibration_sides:
+            direction = "r" if direction == "l" else "l"   # the motors are mounted the other way round
         try:
             self.ser.write(f"<{direction}:{magnitude}>\n".encode("ascii"))
         except (serial.SerialException, OSError):
