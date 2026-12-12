@@ -117,6 +117,7 @@ still running.
 Each part, and who did it:
 
 - [Navigation and social navigation](ros/src/autonomy/navigation/README.md): Benoit Ben Moubamba (02225687)
+- [Social perception](ros/src/autonomy/perception/) Enid
 - [Simulation](ros/src/simulation/README.md): navigation and social navigation Benoit Ben Moubamba (02225687), SLAM
   and Gazebo Max Ryan
 - [Mechanical design](mechanical_design/README.md)
