@@ -118,6 +118,7 @@ Each part, and who did it:
 
 - [Navigation and social navigation](ros/src/autonomy/navigation/README.md): Benoit Ben Moubamba (02225687)
 - [Social perception](ros/src/autonomy/perception/) Enid
+- [Person following](ros/src/autonomy/person_following/README.md): Tara Venkatesam
 - [Simulation](ros/src/simulation/README.md): navigation and social navigation Benoit Ben Moubamba (02225687), SLAM
   and Gazebo Max Ryan
 - [Mechanical design](mechanical_design/README.md)
@@ -125,6 +126,7 @@ Each part, and who did it:
   - [Handle](mechanical_design/handle/): Nabiha and Misha
   - [Haptic stick](mechanical_design/haptic_stick/): Misha
 - [Handle firmware](firmware/handle/): Nabiha
+- [Manual mode](ros/src/interaction/handle_nodes/handle_nodes/joystick_manualmode.py): Nabiha
 - [Wristband firmware](firmware/handle/): Maciej
 - [Jetson 2: voice, perception, middleman](ros/src/core/README.md): Lia and Flavio
 - [Bringup](ros/src/bringup/README.md): Max, Flavio, Benoit
