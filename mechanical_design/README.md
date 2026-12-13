@@ -12,7 +12,6 @@ The dog-shaped shell around the Pioneer 3-AT: head, walls, roof and four legs dr
 
 ## [Handle](handle/)
 
-
 *Nabiha Saqib (CID: 02404454)*
 
 What the user holds while Pete guides them: vibration motors for turn cues, a touch sensor and a joystick for manual mode.
@@ -21,16 +20,15 @@ What the user holds while Pete guides them: vibration motors for turn cues, a to
 
 ## [Guide pole](haptic_stick/)
 
-Misha Ishenko
+*Misha Ishenko*
 
+The pole the handle sits on. It stands on a universal joint on the P3-AT base, held by damping pistons from an aluminium extrusion frame, and its height can be adjusted.
 
-The pole the handle sits on, with aluminium connectors and a height adjustment.
-
-<p align="center"><img src="https://github.com/user-attachments/assets/3002ead6-9c3a-46c0-81df-6d4e39ce1579" alt="Guide pole" width="420"></p>
+<p align="center"><img src="../assets/guide_pole.png" alt="Guide pole" width="420"></p>
 
 ## [Wristband](Wristband%20CAD/)
 
-Maciej
+*Maciej*
 
 The case for the vibration wristband. Its firmware is in [`firmware/wristband`](../firmware/wristband/).
 
