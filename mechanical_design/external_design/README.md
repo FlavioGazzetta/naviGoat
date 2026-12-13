@@ -4,7 +4,7 @@
 
 The shell that turns the Pioneer 3-AT into Pete: a dog-shaped body with a head, ears and a face at the front, two side walls, a roof, and four legs that move with the wheels. The shell also carries the robot's two sensors: the Femto Bolt depth camera sits in the forehead and the L1 LiDAR stands on a mast above the roof.
 
-![Pete, full CAD](../../assets/external_design.png)
+<p align="center"><img src="../../assets/external_design.png" alt="Pete, full CAD"></p>
 
 ## Files
 
@@ -40,23 +40,23 @@ Other files in `cad/`:
 
 ## Body
 
-![Front](../../assets/external_design_front.png)
+<p align="center"><img src="../../assets/external_design_front.png" alt="Front"></p>
 
 The head is the front half of the body, with the face, eyes and ears printed as separate parts. The Femto Bolt sits in the forehead, looking forward.
 
 The back half is two flat side walls and a roof. Everything stands on the mounting plate on top of the P3-AT. The LiDAR mast goes through a hole in the roof, so the L1 sees over the top of the head.
 
-![Shell without the legs](../../assets/external_design_shell.png)
+<p align="center"><img src="../../assets/external_design_shell.png" alt="Shell without the legs"></p>
 
 ## Legs
 
-![Side view](../../assets/external_design_side.png)
+<p align="center"><img src="../../assets/external_design_side.png" alt="Side view"></p>
 
 Each leg is a slider-crank, the same linkage as a piston engine, driven by its wheel. The crank plate is the crank, the stick is the connecting rod and the leg housing is the slider: as the wheel turns, the housing moves up and down on its guide rod and the stick swings under it.
 
-![Slider-crank animation](https://upload.wikimedia.org/wikipedia/commons/5/57/Slider-Crank_Mechanism.gif)
+<p align="center"><img src="https://upload.wikimedia.org/wikipedia/commons/5/57/Slider-Crank_Mechanism.gif" alt="Slider-crank animation"></p>
 
-*Slider-crank, lying on its side. Animation by Waffles Crazy Peanut, [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Slider-Crank_Mechanism.gif), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).*
+<p align="center"><em>Slider-crank, lying on its side. Animation by Waffles Crazy Peanut, <a href="https://commons.wikimedia.org/wiki/File:Slider-Crank_Mechanism.gif">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</em></p>
 
 The parts, from the bottom up:
 
@@ -67,7 +67,7 @@ The parts, from the bottom up:
 
 The legs only hang from the brackets and don't touch the walls. Each rod was placed where the leg hangs straight when its crank plate is in the wheel.
 
-![One leg, housing see-through](../../assets/external_design_leg.png)
+<p align="center"><img src="../../assets/external_design_leg.png" alt="One leg, housing see-through"></p>
 
 In the first version, a dovetail rib on the back of each housing slid in the groove of the wall. The brackets and rods replaced it; the rib is still on `leg_housing_back` but no longer touches anything.
 

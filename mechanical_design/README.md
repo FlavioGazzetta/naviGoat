@@ -1,17 +1,31 @@
 # Mechanical design
 
-The parts designed for the Pioneer 3-AT. Each folder holds its CAD files (STEP, STL) and photos.
-
-![Robot design](../assets/full_cad.png)
+The parts designed and built for Pete, on top of the Pioneer 3-AT. Each folder has its CAD and print files.
 
 ## [External design](external_design/)
 
 *Benoit Ben Moubamba (02225687)*
 
-The enclosure around the robot.
+The dog-shaped shell around the Pioneer 3-AT: head, walls, roof and four legs driven by the wheels. It also holds the depth camera and the LiDAR.
+
+<p align="center"><img src="../assets/external_design.png" alt="External design" width="420"></p>
 
 ## [Handle](handle/)
 
-What the user holds while the robot guides them.
+*Nabiha Saqib (CID: 02404454)*
 
-## [Haptic stick](haptic_stick/)
+What the user holds while Pete guides them: vibration motors for turn cues, a touch sensor and a joystick for manual mode.
+
+<p align="center"><img src="../assets/handle.png" alt="Handle" width="420"></p>
+
+## [Guide pole](haptic_stick/)
+
+The pole the handle sits on, with aluminium connectors and a height adjustment.
+
+<p align="center"><img src="https://github.com/user-attachments/assets/3002ead6-9c3a-46c0-81df-6d4e39ce1579" alt="Guide pole" width="420"></p>
+
+## [Wristband](Wristband%20CAD/)
+
+The case for the vibration wristband. Its firmware is in [`firmware/wristband`](../firmware/wristband/).
+
+<p align="center"><img src="../assets/wristband.png" alt="Wristband" width="420"></p>
