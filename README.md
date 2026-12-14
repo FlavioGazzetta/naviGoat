@@ -1,20 +1,21 @@
 # naviGoat: P3te, a socially aware guide robot
 
+<p align="center"><img src="assets/pete_walk_3.gif" alt="Pete driving towards the camera" width="100%"></p>
+
 P3te guides blind and visually impaired people around a building. It's a Pioneer 3-AT with a handle: you hold it, say
 where you want to go, and it takes you there, giving people their space. The handle vibrates before a turn, the
 wristband when someone is close.
 
 <p align="center">
-  <img src="assets/pete_photo.jpg" alt="Pete guiding someone down a corridor" height="380">
-  <img src="assets/system_overview.png" alt="System overview: handle, LiDAR, camera, the two Jetsons, the wristband and the earbud on the Pioneer 3-AT" height="380">
-</p>
-
-<p align="center">
-  <img src="assets/pete_walk_1.gif" alt="Pete driving past, its legs moving with the wheels" height="200">
-  <img src="assets/pete_walk_2.gif" alt="Pete from above, driving across the room" height="200">
-  <img src="assets/pete_walk_3.gif" alt="Pete driving towards the camera" height="200">
+  <img src="assets/pete_walk_1.gif" alt="Pete driving past, its legs moving with the wheels" width="48%">
+  <img src="assets/pete_walk_2.gif" alt="Pete from above, driving across the room" width="48%">
 </p>
 <p align="center"><em>The legs are driven by the wheels, so Pete walks as it drives.</em></p>
+
+<p align="center">
+  <img src="assets/pete_photo.jpg" alt="Pete guiding someone down a corridor" width="32%">
+  <img src="assets/system_overview.png" alt="System overview: handle, LiDAR, camera, the two Jetsons, the wristband and the earbud on the Pioneer 3-AT" width="64%">
+</p>
 
 ## Social navigation in simulation
 
