@@ -17,15 +17,6 @@ wristband when someone is close.
   <img src="assets/system_overview.png" alt="System overview: handle, LiDAR, camera, the two Jetsons, the wristband and the earbud on the Pioneer 3-AT" width="64%">
 </p>
 
-## Social navigation in simulation
-
-<p align="center">
-  <img src="assets/sim_static.gif" alt="Simulation in RViz: the robot goes around the people standing, and around the pair rather than between them" width="600">
-</p>
-
-The robot goes around the people standing, and around the pair (red) instead of cutting between them. More scenarios
-in the [simulation README](ros/src/simulation/README.md).
-
 ## The team
 
 Each part, and who did it:
