@@ -2,9 +2,13 @@
 
 <p align="center"><img src="assets/pete_walk_3.gif" alt="Pete driving towards the camera" width="100%"></p>
 
-P3te guides blind and visually impaired people around a building. It's a Pioneer 3-AT with a handle: you hold it, say
-where you want to go, and it takes you there, giving people their space. The handle vibrates before a turn, the
-wristband when someone is close.
+P3te is a socially aware navigatuon platform with multimodal layers of feedback, built to guide blind and visually impaired people in dynamic environments. Build on a Pioneer 3-AT it includes a dog like animated external design along with a movable stick and a handle for feedback. It is controlled via an audio interface and can take orders such as. 
+
+- "Remember this place as -the kitchen-": P3te can remeber places on the map it continuously updates.
+- "bring me to -the kitchen-": It can then bring the user back to previously map places; or use its GPS to guide the user to google maps available locations. 
+- "go to manual mode": A manual mode is available using the joystick placed on the handle. It is most useful for development and manual mapping of locations.
+- "describe the scene in front of me": P3te can describe the scene the user is in, either quickly or in detail if the user specifies it. 
+- "follow the person in front of me": Person following is also implemented. Although it assumes the person followed clears a safe path for the robot (no obstacles between them)
 
 <p align="center">
   <img src="assets/pete_walk_1.gif" alt="Pete driving past, its legs moving with the wheels" width="48%">
@@ -16,6 +20,14 @@ wristband when someone is close.
   <img src="assets/pete_photo.jpg" alt="Pete guiding someone down a corridor" width="32%">
   <img src="assets/system_overview.png" alt="System overview: handle, LiDAR, camera, the two Jetsons, the wristband and the earbud on the Pioneer 3-AT" width="64%">
 </p>
+
+The three layers of feedback are: 
+
+- A haptick stick giving user directional cues in the direction the robot is steering towards
+- A handle with vibration motors and a touch sensor to give the user cues in where the robot is about to turn and how sharply. Touch sensor is used to stop the robot if the user lets go of the handle
+- A vibrating wristbands that lets the user know if people are around them, and in which direction these people are.
+
+THe audio interface is also considered as an extra layer of feedback as it lets the user know what the robot is doing and if it succeeds to achieve its given goal. 
 
 ## The team
 
