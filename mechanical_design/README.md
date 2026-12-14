@@ -12,7 +12,6 @@ The dog-shaped shell around the Pioneer 3-AT: head, walls, roof and four legs dr
 
 ## [Handle](handle/)
 
-Misha Ishenko
 
 *Nabiha Saqib (CID: 02404454)*
 
@@ -21,6 +20,9 @@ What the user holds while Pete guides them: vibration motors for turn cues, a to
 <p align="center"><img src="../assets/handle.png" alt="Handle" width="420"></p>
 
 ## [Guide pole](haptic_stick/)
+
+Misha Ishenko
+
 
 The pole the handle sits on, with aluminium connectors and a height adjustment.
 
