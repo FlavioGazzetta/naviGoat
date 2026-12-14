@@ -2,6 +2,12 @@
 
 CAD files for parts 3D-printed / machined for guide pole. 
 
+<p align="center">
+  <img src="../../assets/guide_pole_height.gif" alt="Adjusting the pole height with the knob" height="220">
+  <img src="../../assets/guide_pole_base.gif" alt="The base of the pole moving on its joint, with the pistons damping it" height="220">
+</p>
+<p align="center"><em>Left: adjusting the height. Right: the base of the pole moving on its joint, with the pistons.</em></p>
+
 <img width="753" height="549" alt="image" src="https://github.com/user-attachments/assets/3002ead6-9c3a-46c0-81df-6d4e39ce1579" />
 
 <img width="1260" height="1066" alt="image" src="https://github.com/user-attachments/assets/464e4b37-48ea-44a3-b697-a8e8f19b7ad6" />

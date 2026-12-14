@@ -4,9 +4,50 @@ P3te guides blind and visually impaired people around a building. It's a Pioneer
 where you want to go, and it takes you there, giving people their space. The handle vibrates before a turn, the
 wristband when someone is close.
 
-![Robot design](assets/full_cad.png)
+<p align="center">
+  <img src="assets/pete_photo.jpg" alt="Pete guiding someone down a corridor" height="380">
+  <img src="assets/system_overview.png" alt="System overview: handle, LiDAR, camera, the two Jetsons, the wristband and the earbud on the Pioneer 3-AT" height="380">
+</p>
 
-![GIF to record in RViz: "Pete, take me to the kitchen", the path appears and the robot drives there around a person](assets/take_me_to.gif)
+<p align="center">
+  <img src="assets/pete_walk_1.gif" alt="Pete driving past, its legs moving with the wheels" height="200">
+  <img src="assets/pete_walk_2.gif" alt="Pete from above, driving across the room" height="200">
+  <img src="assets/pete_walk_3.gif" alt="Pete driving towards the camera" height="200">
+</p>
+<p align="center"><em>The legs are driven by the wheels, so Pete walks as it drives.</em></p>
+
+## Social navigation in simulation
+
+<p align="center">
+  <img src="assets/sim_static.gif" alt="Simulation in RViz: the robot goes around the people standing, and around the pair rather than between them" width="600">
+</p>
+
+The robot goes around the people standing, and around the pair (red) instead of cutting between them. More scenarios
+in the [simulation README](ros/src/simulation/README.md).
+
+## The team
+
+Each part, and who did it:
+
+- [Navigation and social navigation](ros/src/autonomy/navigation/README.md): Benoit Ben Moubamba (02225687)
+- [Social perception](ros/src/autonomy/perception/): Enid
+- [Person following](ros/src/autonomy/person_following/README.md): Tara Venkatesam
+- [Simulation](ros/src/simulation/README.md): navigation and social navigation Benoit Ben Moubamba (02225687), SLAM
+  and Gazebo Max Ryan
+- [Mechanical design](mechanical_design/README.md)
+  - [External design](mechanical_design/external_design/): Benoit Ben Moubamba (02225687)
+  - [Handle](mechanical_design/handle/): Nabiha
+  - [Guide pole](mechanical_design/haptic_stick/): Misha
+  - [Wristband](mechanical_design/Wristband%20CAD/): Maciej
+- [Handle firmware](firmware/handle/): Nabiha
+- [Manual mode](ros/src/interaction/handle_nodes/handle_nodes/joystick_manualmode.py): Nabiha
+- [Wristband firmware](firmware/wristband/): Maciej
+- [Jetson 2: voice, perception, middleman](ros/src/core/README.md): Lia and Flavio
+- [Bringup](ros/src/bringup/README.md): Max, Flavio, Benoit
+- [SLAM](ros/src/autonomy/slam/README.md): Max Ryan
+- [Handle and wristband nodes](ros/src/interaction/README.md): Max Ryan
+- [GPS navigation](ros/src/autonomy/gps/README.md): Antek. Long walks outdoors. "GPS take me to ..." plans a route on
+  OpenStreetMap and stops at every road crossing until the user says go
 
 ## What runs where
 
@@ -111,26 +152,3 @@ instead of `192.168.55.1`. `enable --now` turns the autostart back on.
 Stop it with `systemctl`, not `docker stop`, or systemd may restart it. While it runs, `docker exec -it navigoat-dev bash`
 is fine for looking at topics, just don't start a second launch. "Name already in use" on your `docker run` means it's
 still running.
-
-## More
-
-Each part, and who did it:
-
-- [Navigation and social navigation](ros/src/autonomy/navigation/README.md): Benoit Ben Moubamba (02225687)
-- [Social perception](ros/src/autonomy/perception/) Enid
-- [Person following](ros/src/autonomy/person_following/README.md): Tara Venkatesam
-- [Simulation](ros/src/simulation/README.md): navigation and social navigation Benoit Ben Moubamba (02225687), SLAM
-  and Gazebo Max Ryan
-- [Mechanical design](mechanical_design/README.md)
-  - [External design](mechanical_design/external_design/): Benoit Ben Moubamba (02225687)
-  - [Handle](mechanical_design/handle/): Nabiha and Misha
-  - [Haptic stick](mechanical_design/haptic_stick/): Misha
-- [Handle firmware](firmware/handle/): Nabiha
-- [Manual mode](ros/src/interaction/handle_nodes/handle_nodes/joystick_manualmode.py): Nabiha
-- [Wristband firmware](firmware/handle/): Maciej
-- [Jetson 2: voice, perception, middleman](ros/src/core/README.md): Lia and Flavio
-- [Bringup](ros/src/bringup/README.md): Max, Flavio, Benoit
-- [SLAM](ros/src/autonomy/slam/README.md): Max Ryan
-- [Handle and wristband nodes](/src/interaction/README.md): Max Ryan
-- [GPS navigation](ros/src/autonomy/gps/README.md): Antek. Long walks outdoors. "GPS take me to ..." plans a route on
-  OpenStreetMap and stops at every road crossing until the user says go
